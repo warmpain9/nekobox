@@ -7,6 +7,7 @@
 
 #include <qjsonobject.h>
 #include <QStandardPaths>
+#include <QUrl>
 
 namespace Configs {
     namespace CoreObj_box = To_CoreObj_box;
@@ -96,8 +97,11 @@ namespace Configs {
     }
 
     void CoreObj_box::parseExtraXhttp(QJsonObject & transport, QString extra){
-        extra = extra.replace("+", "");
-        for (auto [k, v]: asKeyValueRange(QJsonDocument::fromJson(extra.toUtf8()).object().toVariantMap())){
+        QJsonDocument doc = QJsonDocument::fromJson(extra.toUtf8());
+        if (!doc.isObject() && extra.contains('%')) {
+            doc = QJsonDocument::fromJson(QUrl::fromPercentEncoding(extra.toUtf8()).toUtf8());
+        }
+        for (auto [k, v]: asKeyValueRange(doc.object().toVariantMap())){
             QString key = k.toLower().replace("_", "");
             QJsonValue value = v.toJsonValue();
             if (key == "xpaddingbytes"){

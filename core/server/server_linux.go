@@ -3,7 +3,6 @@ package main
 import (
 	"kernel.org/pub/linux/libs/security/libcap/cap"
 	"strconv"
-	tun "github.com/sagernet/sing-tun"
 
 	"github.com/sagernet/sing/common/shell"
 	"os/exec"
@@ -46,7 +45,6 @@ func RunResolvectl(args ...string) error {
 }
 
 func CheckResolvectl() {
-	tun.ResolveCtl = RunResolvectl
 }
 
 //go:embed elevated_resolvctl

@@ -30,6 +30,7 @@ import (
 
 	"github.com/Microsoft/go-winio"
 	"github.com/giert/taskmaster"
+	"github.com/google/shlex"
 	"golang.org/x/sys/windows"
 
 	"github.com/qr243vbi/cmdescape"
@@ -147,6 +148,17 @@ func AcceptWithContext(ctx context.Context, l net.Listener) (net.Conn, error) {
 	}
 }
 
+func restrictedPipeConfig() *winio.PipeConfig {
+	// Restrict named pipes to SYSTEM, Administrators, and the current user SID.
+	sddl := "D:P(A;;GA;;;SY)(A;;GA;;;BA)"
+	if tu, err := windows.GetCurrentProcessToken().GetTokenUser(); err == nil && tu != nil && tu.User.Sid != nil {
+		sddl += "(A;;GA;;;" + tu.User.Sid.String() + ")"
+	}
+	return &winio.PipeConfig{
+		SecurityDescriptor: sddl,
+	}
+}
+
 var defaultTimeout time.Duration = 3 * time.Second
 var durableTimeout time.Duration = 15 * time.Minute
 
@@ -156,7 +168,7 @@ func handlePipe(pipeName string, output io.Writer, wg *sync.WaitGroup, defaultTi
 	}
 
 	// Listen on the named pipe using go-winio
-	ln, err := winio.ListenPipe(pipeName, nil)
+	ln, err := winio.ListenPipe(pipeName, restrictedPipeConfig())
 	if err != nil {
 		return fmt.Errorf("Error listening on pipe %s: %v\n", pipeName, err)
 	}
@@ -296,7 +308,7 @@ elevated_pointer:
 			if err != nil {
 				return (err)
 			}
-			if err := os.WriteFile(path, data, 0644); err != nil {
+			if err := os.WriteFile(path, data, 0600); err != nil {
 				return (err)
 			}
 			err = registerTask(TaskName, executable, input_pipe)
@@ -339,7 +351,7 @@ func askRun(args, pipePath, taskname string) error {
 	}
 
 	// Listen on the named pipe using go-winio
-	ln, err := winio.ListenPipe(pipePath, nil)
+	ln, err := winio.ListenPipe(pipePath, restrictedPipeConfig())
 	if err != nil {
 		return fmt.Errorf("Error listening on pipe %s: %v\n", pipePath, err)
 	}
@@ -398,29 +410,95 @@ func runShellExec(command, arguments string, wait bool) (int, error) {
 	return int(exitCode), nil
 }
 
+func validateCorePipeArgs(raw string) ([]string, error) {
+	args, err := shlex.Split(raw)
+	if err != nil {
+		return nil, fmt.Errorf("failed to parse pipe args: %w", err)
+	}
+	if len(args) < 1 || args[0] != "core" {
+		return nil, fmt.Errorf("invalid core command prefix")
+	}
+	valueFlags := map[string]bool{
+		"-address":                true,
+		"-port":                   true,
+		"-socket":                 true,
+		"-argv0":                  true,
+		"-ruleset-cache-directory": true,
+		"-waitpid":                true,
+		"-redirect-output":        true,
+		"-redirect-error":         true,
+	}
+	boolFlags := map[string]bool{
+		"-debug": true,
+		"-admin": true,
+		"-save":  true,
+	}
+	for i := 1; i < len(args); i++ {
+		arg := args[i]
+		name := arg
+		hasEq := false
+		eqVal := ""
+		if idx := strings.IndexByte(arg, '='); idx != -1 {
+			name = arg[:idx]
+			eqVal = arg[idx+1:]
+			hasEq = true
+		}
+		if boolFlags[name] {
+			if hasEq && eqVal != "true" && eqVal != "false" {
+				return nil, fmt.Errorf("invalid boolean value for flag %s", name)
+			}
+			continue
+		}
+		if valueFlags[name] {
+			val := eqVal
+			if !hasEq {
+				if i+1 >= len(args) {
+					return nil, fmt.Errorf("missing value for flag %s", name)
+				}
+				i++
+				val = args[i]
+			}
+			if (name == "-redirect-output" || name == "-redirect-error") &&
+				!strings.HasPrefix(val, `\\.\pipe\iblis_task_`) {
+				return nil, fmt.Errorf("invalid redirect pipe target for %s", name)
+			}
+			continue
+		}
+		return nil, fmt.Errorf("disallowed argument %q", arg)
+	}
+	return args, nil
+}
+
 func doRun(pipePath string) error {
+	if !strings.HasPrefix(pipePath, `\\.\pipe\iblis_task_input_`) {
+		return fmt.Errorf("invalid input pipe path: %s", pipePath)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), defaultTimeout)
 	defer cancel()
 	conn, err := dialPipeWithRetry(ctx, pipePath)
+	if err != nil || conn == nil {
+		return fmt.Errorf("error dialing pipe %s: %v", pipePath, err)
+	}
+	defer conn.Close()
 
 	var buf bytes.Buffer
-
-	_, err = io.Copy(&buf, conn)
+	_, err = io.Copy(&buf, io.LimitReader(conn, 64*1024))
 	if err != nil {
-		panic(fmt.Errorf("Error copying from %s: %v\n", pipePath, err))
+		return fmt.Errorf("error copying from %s: %v", pipePath, err)
 	}
 
-	str := buf.String()
+	args, err := validateCorePipeArgs(buf.String())
+	if err != nil {
+		return fmt.Errorf("rejected pipe args: %w", err)
+	}
 	executablePath, err := os.Executable()
 	if err != nil {
-		panic(err)
+		return err
 	}
+	safeArgs := cmdescape.QuoteCommand(args)
 	fmt.Printf("\nProcess Started with Elevated Rights\n")
-	fmt.Printf("%s %s\n", executablePath, str)
-	_, err = runShellExec(executablePath, str, false)
-	if err != nil {
-		panic(err)
-	}
+	fmt.Printf("%s %s\n", executablePath, safeArgs)
+	_, err = runShellExec(executablePath, safeArgs, false)
 	return err
 }
 

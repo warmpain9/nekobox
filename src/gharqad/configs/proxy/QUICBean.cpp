@@ -86,6 +86,8 @@ QString QUICBean::ToShareLink() const {
       query.addQueryItem("insecure", "1");
     if (!sni.isEmpty())
       query.addQueryItem("sni", sni);
+    if (!alpn.isEmpty())
+      query.addQueryItem("alpn", alpn);
     if (!serverPorts.empty()) {
       QStringList portList;
       for (const auto &range : serverPorts) {
@@ -319,8 +321,10 @@ bool QUICBean::TryParseLink(const QString &link) {
 
     entity->name = url.fragment(QUrl::FullyDecoded);
     entity->serverAddress = url.host();
-    if (entity->serverPort > 0)
+    if (url.port() > 0)
       entity->serverPort = url.port();
+    else if (serverPorts.isEmpty())
+      entity->serverPort = 443;
     obfsPassword =
         QUrl::fromPercentEncoding(query.queryItemValue("obfsParam").toUtf8());
     allowInsecure =
@@ -377,8 +381,10 @@ bool QUICBean::TryParseLink(const QString &link) {
   } else if (QStringList{"hy2", "hysteria2"}.contains(url.scheme())) {
     entity->name = url.fragment(QUrl::FullyDecoded);
     entity->serverAddress = url.host();
-    if (entity->serverPort > 0)
+    if (url.port() > 0)
       entity->serverPort = url.port();
+    else if (serverPorts.isEmpty())
+      entity->serverPort = 443;
     obfsPassword = QUrl::fromPercentEncoding(
         query.queryItemValue("obfs-password").toUtf8());
     allowInsecure =
@@ -397,6 +403,7 @@ bool QUICBean::TryParseLink(const QString &link) {
     }
     hop_interval = query.queryItemValue("hop_interval");
 
+    alpn = query.queryItemValue("alpn");
     sni = query.queryItemValue("sni");
   }
 

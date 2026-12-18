@@ -41,18 +41,33 @@ int main(int argc, char *argv[]) {
     }
 
     {
+        const char *resolvectl_path = NULL;
+        if (access("/usr/bin/resolvectl", X_OK) == 0) {
+            resolvectl_path = "/usr/bin/resolvectl";
+        } else if (access("/bin/resolvectl", X_OK) == 0) {
+            resolvectl_path = "/bin/resolvectl";
+        } else {
+            fprintf(stderr, "resolvectl binary not found in /usr/bin or /bin\n");
+            return 1;
+        }
+
         // Prepare arguments for resolvectl (skipping the current program name)
         char **args = malloc((argc + 1) * sizeof(char *));
-        args[0] = "resolvectl";
+        if (args == NULL) {
+            perror("malloc");
+            return 1;
+        }
+        args[0] = (char *)resolvectl_path;
         for (int i = 1; i < argc; i++) {
             args[i] = argv[i];
         }
         args[argc] = NULL;
-        // Execute resolvectl with the passed arguments
-        execvp("resolvectl", args);
 
-        // execvp only returns if it fails
-        perror("execvp");
+        char *clean_env[] = { "PATH=/usr/sbin:/usr/bin:/sbin:/bin", NULL };
+        execve(resolvectl_path, args, clean_env);
+
+        // execve only returns if it fails
+        perror("execve");
         free(args);
         return 1;
     }

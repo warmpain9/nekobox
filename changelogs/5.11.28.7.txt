@@ -1,0 +1,8 @@
+NekoBox Windows x64 5.11.28.7
+
+Security & stability fixes:
+- Fix infinite self-recursion stack overflow in `Configs::Data::Node::at(const EnumFieldName&)` during JSON/Clash YAML subscription import (`ConfigData.cpp`).
+- Harden Windows elevated `nekobox_core.exe` (`server.go`, `server_windows.go`): restrict `ExtraProcessPath` to the executable directory when running elevated, restrict Named Pipe ACLs to `SYSTEM`/`Administrators`/current user SID, write `.elevated_launcher` with `0600`, validate pipe CLI flags in `doRun()`, and replace `panic` on pipe/dial errors with clean error returns.
+- Fix Linux `setuid root` `PATH` hijack in `elevated_resolvctl.c` (`execve` with `/usr/bin/resolvectl` / `/bin/resolvectl` and sanitized `PATH`) and remove stale `tun.ResolveCtl` reference in `server_linux.go` for `sing-box 1.14` Linux compilation.
+- Remove PowerShell `run_chocolatey` command injection and add positional argument bounds/winget validation in `core/updater/main_windows.go`.
+- Fix Hysteria2 `alpn` round-trip and default port `443` in `QUICBean.cpp`, and fix `xhttp` `extra` JSON parsing in `Bean2CoreObj_box.cpp`.

@@ -91,6 +91,25 @@ func (s *server) Start(ctx context.Context, in *gen.LoadConfigReq) (*gen.ErrorRe
 	}
 
 	if in.NeedExtraProcess {
+		elevated, _ := isElevated()
+		if elevated && os.Getenv("NEKOBOX_ALLOW_ELEVATED_EXTRA_PROCESS") != "1" {
+			exePath, exeErr := os.Executable()
+			exeDir := filepath.Clean(filepath.Dir(exePath))
+			if resolvedDir, evalErr := filepath.EvalSymlinks(exeDir); evalErr == nil {
+				exeDir = resolvedDir
+			}
+			targetAbs, pathErr := filepath.Abs(in.ExtraProcessPath)
+			if resolvedTarget, evalErr := filepath.EvalSymlinks(targetAbs); evalErr == nil {
+				targetAbs = resolvedTarget
+			}
+			rel, relErr := filepath.Rel(exeDir, targetAbs)
+			if exeErr != nil || pathErr != nil || relErr != nil || rel == ".." ||
+				strings.HasPrefix(rel, ".."+string(os.PathSeparator)) || filepath.IsAbs(rel) {
+				err = E.New("refusing to launch untrusted extra process with elevated privileges")
+				return out, nil
+			}
+		}
+
 		args, e := shlex.Split(in.GetExtraProcessArgs_())
 		if e != nil {
 			err = E.Cause(e, "Failed to parse args")

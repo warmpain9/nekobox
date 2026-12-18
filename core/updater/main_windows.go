@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -22,10 +23,6 @@ func Launch(Path string, Args ...string) error {
 	return LaunchCmd(cmd)
 }
 
-//func InstallVcRedist() {
-
-//}
-
 func main() {
 	// update & launcher
 	exe, err := os.Executable()
@@ -40,25 +37,17 @@ func main() {
 	verbose := flag.Bool("verbose", false, "verbose mode")
 	name := flag.String("name", "nekobox", "software name")
 
-	//	nsis_installer_mode := flag.Bool("kill_processes", false, "Kill Processes from directory")
-	//	install_vcredist := flag.Bool("install_vcredist", false, "Install VcRedist")
-	// Parse the flags
 	flag.Parse()
-
-	//	if *install_vcredist {
-	//		InstallVcRedist()
-	//	}
 
 	// Get the positional arguments
 	args := flag.Args()
+	if len(args) < 2 {
+		log.Fatalf("usage: updater <package> <install_dir> [args...]")
+	}
 	wd := args[1]
 	box := args[0]
 	exe = filepath.Base(os.Args[0])
 	log.Println("exe:", exe, "exe dir:", wd, "box: ", box)
-
-	//	if *nsis_installer_mode {
-	//		KillProcesses(wd)
-	//	}
 
 	time.Sleep(1 * time.Second)
 	// 1. update files
@@ -75,56 +64,16 @@ func LaunchInstaller(updatePackagePath string, installPath string, version strin
 		winget_install = version != "" && updatePackagePath != "" && installPath != ""
 	}
 	if chocolatey_source != "" {
-		if name == "" || version == "" {
-			chocolatey_source = ""
-		}
+		log.Println("chocolatey auto-install is disabled in this fork")
 	}
 	if winget_install {
+		if strings.ContainsAny(updatePackagePath, " \t\r\n\"") || strings.HasPrefix(updatePackagePath, "-") {
+			log.Fatalf("invalid winget package identifier: %q", updatePackagePath)
+		}
 		Launch("winget", "install", "--version", version, updatePackagePath, "--override", "/S /WINGET=1 /UNPACK=1 /D="+filepath.Clean(installPath))
 	} else {
-		var chocolatey_flag string
-		if chocolatey_source != "" {
-			run_chocolatey(version, chocolatey_source, name)
-			chocolatey_flag = "/CHOCOLATEY=1"
-		} else {
-			chocolatey_flag = "/CHOCOLATEY=0"
-		}
 		if updatePackagePath != "" && installPath != "" {
-			Launch(updatePackagePath, "/S", "/UNPACK=1", chocolatey_flag, "/D="+filepath.Clean(installPath))
+			Launch(updatePackagePath, "/S", "/UNPACK=1", "/CHOCOLATEY=0", "/D="+filepath.Clean(installPath))
 		}
-	}
-}
-
-func run_chocolatey(version string, source string, name string) {
-	if source != "" {
-		command := exec.Command("powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", `
-$source="`+source+`"
-$version="`+version+`"
-$name="`+name+`"
-$IsAdmin = ([Security.Principal.WindowsPrincipal] `+"`"+`
-[Security.Principal.WindowsIdentity]::GetCurrent()
-).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) ;
-    $psi = New-Object System.Diagnostics.ProcessStartInfo ;
-    $psi.FileName = "choco" ;
-    $psi.Arguments = "install `+"`"+`"$name`+"`"+`" --version=`+"`"+`"$version`+"`"+`" --source=`+"`"+`"$source`+"`"+`" --skip-scripts" ;
-
-if (-not $IsAdmin) {
-    Write-Host "Not elevated. Launching as Administrator..." ;
-    $psi.Verb = "runas" ;
-}
-
-try {
-	$proc = [System.Diagnostics.Process]::Start($psi) ;
-	if ($proc) { 
-		$proc.WaitForExit() ; 
-	}
-} catch {
-    Write-Host "Installation failed." ;
-}
-
-exit ;
-`)
-		fmt.Println("<<<<Run Chocolatey Install>>>>")
-		LaunchCmd(command)
 	}
 }
