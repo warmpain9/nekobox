@@ -66,6 +66,10 @@ namespace Configs {
         auto network =  GetQueryValue(query, "type", "tcp");
         if (network == "h2") {
             network = "http";
+        } else if (network == "splithttp") {
+            network = "xhttp";
+        } else if (network == "raw") {
+            network = "tcp";
         }
         *stream->network = network;
 
@@ -79,7 +83,12 @@ namespace Configs {
         if (!sni1.isEmpty()) stream->sni = sni1;
         if (!sni2.isEmpty()) stream->sni = sni2;
         stream->alpn = GetQueryValue(query, "alpn");
-        if (!query.queryItemValue("allowInsecure").isEmpty()) stream->allow_insecure = true;
+        auto allowInsecureVal = GetQueryValue(query, "allowInsecure").toLower();
+        auto insecureVal = GetQueryValue(query, "insecure").toLower();
+        if (allowInsecureVal == "1" || allowInsecureVal == "true" ||
+            insecureVal == "1" || insecureVal == "true") {
+            stream->allow_insecure = true;
+        }
         stream->reality_pbk = GetQueryValue(query, "pbk", "");
         stream->reality_sid = GetQueryValue(query, "sid", "");
         stream->utlsFingerprint = GetQueryValue(query, "fp", "");

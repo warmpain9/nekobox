@@ -861,6 +861,7 @@ MainWindow::MainWindow(QWidget *parent)
   new SyntaxHighlighter(isDarkMode() || theme.toLower() == "qdarkstyle",
                         qvLogDocument);
   qvLogDocument->setUndoRedoEnabled(false);
+  qvLogDocument->setMaximumBlockCount(3000);
   ui->masterLogBrowser->setUndoRedoEnabled(false);
   ui->masterLogBrowser->setDocument(qvLogDocument);
   ui->masterLogBrowser->setFont(
@@ -1341,6 +1342,30 @@ skip_updater_hide:
   connect(ui->actionRestart_Program, &QAction::triggered, this, [=, this] {
     CHECK_ACTION_ACCESS_R
     MW_dialog_message("", "RestartProgram");
+  });
+  auto *resetNetAction =
+      new QAction(tr("Reset System Proxy & DNS"), ui->menu_program);
+  ui->menu_program->insertAction(ui->menu_exit, resetNetAction);
+  connect(resetNetAction, &QAction::triggered, this, [this] {
+    CHECK_ACTION_ACCESS_W
+    runOnNewThread([this] {
+      bool rpcOK = false;
+      if (defaultClient != nullptr) {
+        defaultClient->DisableSystemProxy(&rpcOK);
+        defaultClient->SetSystemDNS(&rpcOK, true);
+      }
+      runOnUiThread([this] {
+        set_spmode_system_proxy(false, false);
+        if (Configs::dataStore->spmode_vpn) {
+          set_spmode_vpn(false, false);
+        }
+        if (ui->system_dns->isChecked()) {
+          ui->system_dns->setChecked(false);
+        }
+        set_misc_checkboxes();
+        MW_show_log("[Network] System proxy and DNS have been reset.");
+      });
+    });
   });
   connect(ui->actionToggle_window, &QAction::triggered, this, [=, this] {
     CHECK_SETTINGS_ACCESS_W
@@ -4448,26 +4473,6 @@ void MainWindow::show_log_impl(const QString &log) {
     return;
   }
 
-  int blockCount = qvLogDocument->blockCount();
-  if (logClear) {
-    if (blockCount > 300) {
-      QTextBlock currentBlock = qvLogDocument->begin();
-      for (blockCount = 5; blockCount > 0; blockCount--) {
-        QTextBlock next = currentBlock.next();
-        QTextCursor cursor(currentBlock);
-        cursor.select(QTextCursor::BlockUnderCursor);
-        cursor.removeSelectedText();
-        currentBlock = next;
-      }
-    } else {
-      logClear = false;
-    }
-  } else {
-    if (blockCount > 600) {
-      logClear = true;
-    }
-  }
-
   QStringList linesToShow;
   const auto lines = trimmed.split('\n');
   for (const QString &line : lines) {
@@ -5300,7 +5305,7 @@ skip1:
   }
   {
     auto resp = NetworkRequestHelper::HttpGet(
-        "https://api.github.com/repos/qr243vbi/nekobox/releases");
+        "https://api.github.com/repos/warmpain9/nekobox/releases");
     if (!resp.error.isEmpty()) {
       runOnUiThread([=, this] {
         MessageBoxWarning(QObject::tr("Update"),

@@ -92,7 +92,8 @@ DialogManageRoutes::DialogManageRoutes(QWidget *parent, bool EditRouteProfiles) 
     ui->outbound_domain_strategy->addItems(Preset::SingBox::DomainStrategy);
     ui->domainStrategyCombo->addItems(Preset::SingBox::DomainStrategy);
     qsValue += QString("prefer_ipv4 prefer_ipv6 ipv4_only ipv6_only").split(" ");
-    ui->dns_object->setPlaceholderText(DecodeB64IfValid("ewogICJzZXJ2ZXJzIjogW10sCiAgInJ1bGVzIjogW10sCiAgImZpbmFsIjogIiIsCiAgInN0cmF0ZWd5IjogIiIsCiAgImRpc2FibGVfY2FjaGUiOiBmYWxzZSwKICAiZGlzYWJsZV9leHBpcmUiOiBmYWxzZSwKICAiaW5kZXBlbmRlbnRfY2FjaGUiOiBmYWxzZSwKICAicmV2ZXJzZV9tYXBwaW5nIjogZmFsc2UsCiAgImZha2VpcCI6IHt9Cn0="));
+    ui->dns_object->setPlaceholderText(
+        "{\n  \"servers\": [],\n  \"rules\": [],\n  \"final\": \"\",\n  \"strategy\": \"\",\n  \"disable_cache\": false,\n  \"disable_expire\": false,\n  \"reverse_mapping\": false\n}");
     dnsHelpDocumentUrl = "https://sing-box.sagernet.org/configuration/dns/";
 
     ui->direct_dns_strategy->addItems(qsValue);

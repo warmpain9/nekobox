@@ -120,8 +120,8 @@ if (file_exists(env["APPIMAGE"])) {
 
 if (search.includes('windows')) {
     archive_extension = '-installer.exe';
-    chocolatey_package = (GlobalMap['chocolatey_package'] == 'true');
-    winget_package = (GlobalMap['winget_package'] == 'true');
+    chocolatey_package = false;
+    winget_package = false;
     keep_running = true;
 }
 
@@ -151,7 +151,7 @@ function isNewerAsset(assetName, curver) {
 }
 
 
-var resp = new HTTPResponse("https://api.github.com/repos/qr243vbi/nekobox/releases");
+var resp = new HTTPResponse("https://api.github.com/repos/warmpain9/nekobox/releases");
 var data;
 var resp_error;
 if (!resp.error) {
@@ -267,7 +267,7 @@ if (resp_error) {
                 errors = download(release_download_url, archive_name, true);
                 if (chocolatey_package) {
                     let nupkg_errors = download(
-                        "https://github.com/qr243vbi/nekobox/releases/download/" +
+                        "https://github.com/warmpain9/nekobox/releases/download/" +
                         latest_tag_name + "/nekobox." + latest_tag_name + ".nupkg",
                         "downloads/nekobox." + latest_tag_name + ".nupkg", true);
                     if (nupkg_errors == '') {

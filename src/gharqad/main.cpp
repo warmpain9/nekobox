@@ -302,6 +302,14 @@ int main(int argc, char **argv) {
 #ifdef NKR_CPP_DEBUG
   Configs::dataStore->flag_debug = true;
 #endif
+  const bool hasPortableFlag = Configs::dataStore->argv.contains("-portable");
+  const bool hasPortableMarker =
+      QFileInfo::exists(QDir(root_directory).filePath("portable.txt"));
+  if (hasPortableFlag ||
+      (hasPortableMarker && !Configs::dataStore->argv.contains("-appdata"))) {
+    Configs::dataStore->flag_use_appdata = false;
+    Configs::dataStore->appdataDir.clear();
+  }
   bool use_application_dir = true;
   QApplication::setApplicationName("nekobox");
 

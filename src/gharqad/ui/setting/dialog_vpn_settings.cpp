@@ -19,7 +19,28 @@
 #define STATE_CHANGED &QCheckBox::stateChanged
 #endif
 
+#include <QDir>
 #include <QMessageBox>
+
+static QString normalizeAppPath(const QString &raw) {
+  QString p = raw.trimmed();
+#ifdef Q_OS_WIN
+  p = QDir::toNativeSeparators(p);
+#endif
+  return p;
+}
+
+static QStringList normalizeAppPaths(const QStringList &list) {
+  QStringList out;
+  out.reserve(list.size());
+  for (const auto &item : list) {
+    const auto p = normalizeAppPath(item);
+    if (!p.isEmpty() && !out.contains(p)) {
+      out << p;
+    }
+  }
+  return out;
+}
 #define ADJUST_SIZE                                                            \
   runOnThread(                                                                 \
       [=, this] {                                                              \
@@ -42,9 +63,9 @@ void DialogAppSettings::on_button_box_clicked(QAbstractButton *button) {
       qDebug() << "OK clicked";
 #endif
       auto split = Configs::dataStore->routing->tun_split;
-      split->block = block_list->stringList();
-      split->proxy = proxy_list->stringList();
-      split->direct = direct_list->stringList();
+      split->block = normalizeAppPaths(block_list->stringList());
+      split->proxy = normalizeAppPaths(proxy_list->stringList());
+      split->direct = normalizeAppPaths(direct_list->stringList());
       Configs::dataStore->routing->Save();
       this->accept();
       break;
@@ -98,7 +119,7 @@ void DialogAppSettings::on_button_box_clicked(QAbstractButton *button) {
   };
     {
       QStringListModel *model;
-      auto path = OPEN_FILENAME;
+      auto path = normalizeAppPath(OPEN_FILENAME);
       if (path != "") {
         int index = this->ui->tun_apps->currentIndex();
 
@@ -141,10 +162,12 @@ void DialogAppSettings::on_button_box_clicked(QAbstractButton *button) {
     qDebug() << "Reset clicked";
 #endif
     {
-      proxy_list->setStringList(Configs::dataStore->routing->tun_split->proxy);
+      proxy_list->setStringList(
+          normalizeAppPaths(Configs::dataStore->routing->tun_split->proxy));
       direct_list->setStringList(
-          Configs::dataStore->routing->tun_split->direct);
-      block_list->setStringList(Configs::dataStore->routing->tun_split->block);
+          normalizeAppPaths(Configs::dataStore->routing->tun_split->direct));
+      block_list->setStringList(
+          normalizeAppPaths(Configs::dataStore->routing->tun_split->block));
     }
     break;
 
@@ -174,12 +197,12 @@ DialogAppSettings::DialogAppSettings(QWidget *parent)
 
   this->setWindowTitle(QObject::tr("Application Rules"));
 
-  proxy_list =
-      new QStringListModel(Configs::dataStore->routing->tun_split->proxy);
-  direct_list =
-      new QStringListModel(Configs::dataStore->routing->tun_split->direct);
-  block_list =
-      new QStringListModel(Configs::dataStore->routing->tun_split->block);
+  proxy_list = new QStringListModel(
+      normalizeAppPaths(Configs::dataStore->routing->tun_split->proxy));
+  direct_list = new QStringListModel(
+      normalizeAppPaths(Configs::dataStore->routing->tun_split->direct));
+  block_list = new QStringListModel(
+      normalizeAppPaths(Configs::dataStore->routing->tun_split->block));
 
   ui->proxy_tun_apps->setModel(proxy_list);
   ui->proxy_tun_apps->setSelectionMode(QAbstractItemView::ExtendedSelection);

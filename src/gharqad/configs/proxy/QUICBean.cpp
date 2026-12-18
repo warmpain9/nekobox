@@ -118,13 +118,14 @@ CoreObjOutboundBuildResult QUICBean::BuildCoreObjSingBox() const {
 
   QJsonObject coreTlsObj{
       {"enabled", true},           {"disable_sni", disableSni},
-      {"insecure", allowInsecure}, {"certificate", caText.trimmed()},
+      {"insecure", allowInsecure || Configs::dataStore->skip_cert}, {"certificate", caText.trimmed()},
       {"server_name", sni},
   };
-  if (!alpn.trimmed().isEmpty())
+  if (!alpn.trimmed().isEmpty()) {
     coreTlsObj["alpn"] = QListStr2QJsonArray(alpn.split(","));
-  if (proxy_type == proxy_Hysteria2)
-    coreTlsObj["alpn"] = "h3";
+  } else if (proxy_type == proxy_Hysteria2) {
+    coreTlsObj["alpn"] = QJsonArray{"h3"};
+  }
 
   QJsonObject outbound{
       {"tls", coreTlsObj},

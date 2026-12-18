@@ -144,6 +144,26 @@ static void NormalizeFullConfigDnsForRuntime(QJsonObject &config) {
       config["route"] = route;
     }
   }
+  dns.remove("independent_cache");
+  auto rules = dns["rules"].toArray();
+  if (!rules.isEmpty()) {
+    QJsonArray cleanRules;
+    for (const auto &ruleRef : rules) {
+      if (!ruleRef.isObject()) {
+        cleanRules.append(ruleRef);
+        continue;
+      }
+      auto rule = ruleRef.toObject();
+      rule.remove("rule_set_ip_cidr_accept_empty");
+      if ((rule.contains("ip_cidr") || rule.contains("ip_is_private") ||
+           rule.contains("ip_accept_any")) &&
+          !rule.contains("match_response")) {
+        rule["match_response"] = true;
+      }
+      cleanRules.append(rule);
+    }
+    dns["rules"] = cleanRules;
+  }
   if (!cleanServers.isEmpty()) {
     dns["servers"] = cleanServers;
     config["dns"] = dns;
@@ -367,44 +387,6 @@ label1:
   }
   return QJsonObject{};
 }
-
-static void InsertTunSplitRules(QJsonArray &routeRules,
-                                const QStringList &proxyApps,
-                                const QStringList &directApps,
-                                const QStringList &blockApps) {
-  int insertIndex = 0;
-  while (insertIndex < routeRules.size()) {
-    const auto action = routeRules[insertIndex].toObject()["action"].toString();
-    if (action == "sniff" || action == "hijack-dns" || action == "resolve") {
-      insertIndex++;
-    } else {
-      break;
-    }
-  }
-  if (!proxyApps.isEmpty()) {
-    routeRules.insert(
-        insertIndex++,
-        QJsonObject{{"action", "route"},
-                    {"outbound", "proxy"},
-                    {"process_path", QListStr2QJsonArray(proxyApps)}});
-  }
-  if (!directApps.isEmpty()) {
-    routeRules.insert(
-        insertIndex++,
-        QJsonObject{{"action", "route"},
-                    {"outbound", "direct"},
-                    {"process_path", QListStr2QJsonArray(directApps)}});
-  }
-  if (!blockApps.isEmpty()) {
-    routeRules.insert(
-        insertIndex++,
-        QJsonObject{{"action", "reject"},
-                    {"process_path", QListStr2QJsonArray(blockApps)}});
-  }
-}
-
-static QJsonArray BuildNekoboxTunRulesForFullConfig(
-    const std::shared_ptr<BuildConfigStatus> &status, QJsonObject &config);
 
 QString getTunAddress() {
   if (Configs::dataStore->tun_address.isEmpty())
@@ -980,6 +962,19 @@ static void InsertTunSplitRules(QJsonArray &routeRules,
                                 const QStringList &proxyApps,
                                 const QStringList &directApps,
                                 const QStringList &blockApps) {
+  auto normalizeProcessPaths = [](const QStringList &paths) {
+    QJsonArray arr;
+    for (const auto &raw : paths) {
+      QString p = raw.trimmed();
+      if (p.isEmpty())
+        continue;
+#ifdef Q_OS_WIN
+      p = QDir::toNativeSeparators(p);
+#endif
+      arr.append(p);
+    }
+    return arr;
+  };
   int insertIndex = 0;
   while (insertIndex < routeRules.size()) {
     const auto action = routeRules[insertIndex].toObject()["action"].toString();
@@ -989,25 +984,28 @@ static void InsertTunSplitRules(QJsonArray &routeRules,
       break;
     }
   }
-  if (!proxyApps.isEmpty()) {
+  const auto proxyArr = normalizeProcessPaths(proxyApps);
+  if (!proxyArr.isEmpty()) {
     routeRules.insert(
         insertIndex++,
         QJsonObject{{"action", "route"},
                     {"outbound", "proxy"},
-                    {"process_path", QListStr2QJsonArray(proxyApps)}});
+                    {"process_path", proxyArr}});
   }
-  if (!directApps.isEmpty()) {
+  const auto directArr = normalizeProcessPaths(directApps);
+  if (!directArr.isEmpty()) {
     routeRules.insert(
         insertIndex++,
         QJsonObject{{"action", "route"},
                     {"outbound", "direct"},
-                    {"process_path", QListStr2QJsonArray(directApps)}});
+                    {"process_path", directArr}});
   }
-  if (!blockApps.isEmpty()) {
+  const auto blockArr = normalizeProcessPaths(blockApps);
+  if (!blockArr.isEmpty()) {
     routeRules.insert(
         insertIndex++,
         QJsonObject{{"action", "reject"},
-                    {"process_path", QListStr2QJsonArray(blockApps)}});
+                    {"process_path", blockArr}});
   }
 }
 
@@ -1763,7 +1761,6 @@ skip_multiple_jobs:
     dnsRules += QJsonObject{{"query_type", QJsonArray{"A", "AAAA"}},
                             {"action", "route"},
                             {"server", "dns-fake"}};
-    dns["independent_cache"] = true;
   }
 
   // Underlying DNS
