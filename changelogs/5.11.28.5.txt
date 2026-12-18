@@ -1,0 +1,9 @@
+NekoBox Windows x64 5.11.28.5
+
+Fixes from live testing on sing-box 1.14.10:
+- Fix `route.rules[].override_destination: json: unknown field "override_destination"` when `SniffingMode::FOR_DESTINATION` or `enable_redirect` is enabled (`RouteEntity.cpp`, `ConfigBuilder.cpp`).
+- Fix `Legacy 'strategy' DNS rule action option is deprecated in sing-box 1.14.0` when `direct_dns_strategy` is configured (`ConfigBuilder.cpp`), and strip legacy `dns.rules[].strategy` / `sniff.override_destination` in imported full configs.
+- Register `trafficcontrol.Manager` and `TrafficCounters` unconditionally in `boxbox.New`, and make `ListConnections` return an empty list instead of failing with `no traffic manager found` when `experimental.clash_api` is absent.
+
+CI / Release improvements:
+- Single-run warm-cache release publishing on `stable-5.11.28.3` (no duplicate tag rebuilds, faster 7z zip packaging, preinstalled NSIS/curl/jq).

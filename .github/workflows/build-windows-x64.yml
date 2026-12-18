@@ -4,9 +4,16 @@ on:
   push:
     branches:
       - stable-5.11.28.3
-    tags:
-      - "v*"
   workflow_dispatch:
+    inputs:
+      release_version:
+        description: "Optional release version (e.g. 5.11.28.5) to publish a GitHub Release"
+        required: false
+        type: string
+
+concurrency:
+  group: build-windows-x64-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: write
@@ -15,13 +22,24 @@ permissions:
 jobs:
   build-go:
     runs-on: ubuntu-latest
-    env:
-      INPUT_VERSION: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('5.11.28.4-fork.{0}', github.run_number) }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
           submodules: "true"
+
+      - name: Resolve version
+        shell: bash
+        run: |
+          VER="${{ github.event.inputs.release_version }}"
+          VER="${VER//[[:space:]]/}"
+          if [[ -z "$VER" && -f "RELEASE_VERSION" ]]; then
+            VER="$(tr -d '[:space:]' < RELEASE_VERSION)"
+          fi
+          if [[ -z "$VER" ]]; then
+            VER="5.11.28.5-fork.${GITHUB_RUN_NUMBER}"
+          fi
+          echo "INPUT_VERSION=${VER#v}" >> "$GITHUB_ENV"
 
       - name: Cache Go build
         id: cache-common
@@ -68,20 +86,46 @@ jobs:
     runs-on: windows-2022
     env:
       ACTIONS_ALLOW_UNSECURE_COMMANDS: true
-      INPUT_VERSION: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('5.11.28.4-fork.{0}', github.run_number) }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
           submodules: "true"
 
+      - name: Resolve version
+        shell: bash
+        run: |
+          SHOULD_RELEASE="false"
+          VER="${{ github.event.inputs.release_version }}"
+          VER="${VER//[[:space:]]/}"
+          if [[ -n "$VER" ]]; then
+            SHOULD_RELEASE="true"
+          elif [[ -f "RELEASE_VERSION" ]]; then
+            VER="$(tr -d '[:space:]' < RELEASE_VERSION)"
+            if [[ -n "$VER" ]]; then
+              SHOULD_RELEASE="true"
+            fi
+          fi
+          if [[ -z "$VER" ]]; then
+            VER="5.11.28.5-fork.${GITHUB_RUN_NUMBER}"
+          fi
+          echo "INPUT_VERSION=${VER#v}" >> "$GITHUB_ENV"
+          echo "SHOULD_RELEASE=${SHOULD_RELEASE}" >> "$GITHUB_ENV"
+
       - name: Setup Ninja
         uses: qr243vbi/setup-ninja@master
 
-      - name: Install NSIS
-        uses: negrutiu/nsis-install@v2
-        with:
-          arch: x86_64
+      - name: Ensure NSIS
+        shell: bash
+        run: |
+          if [[ -x "/c/Program Files (x86)/NSIS/makensis.exe" ]]; then
+            echo "C:\Program Files (x86)\NSIS" >> "$GITHUB_PATH"
+          elif ! command -v makensis.exe >/dev/null 2>&1; then
+            choco install nsis -y --no-progress
+            if [[ -x "/c/Program Files (x86)/NSIS/makensis.exe" ]]; then
+              echo "C:\Program Files (x86)\NSIS" >> "$GITHUB_PATH"
+            fi
+          fi
 
       - name: Setup MSVC
         uses: ilammy/msvc-dev-cmd@v1
@@ -106,11 +150,6 @@ jobs:
         run: |
           curl -fLso "srslist.json" "https://github.com/qr243vbi/ruleset/raw/refs/heads/rule-set/srslist.json"
           mkdir -p build
-
-      - name: Install Zip, Curl, Jq
-        uses: ConorMacBride/install-package@v1
-        with:
-          choco: zip curl jq
 
       - name: Cache Qt 6.10.0 x86_64
         id: cache-qt
@@ -146,7 +185,7 @@ jobs:
           TOOLCHAIN=$(realpath '${{ github.workspace }}/../../src/scripts/buildsystems/vcpkg.cmake')
           TOOLCHAIN="$(cygpath -w "${TOOLCHAIN}")"
           cmake -DBUILD_GO_PARTS=ON -GNinja -DCMAKE_TOOLCHAIN_FILE="${TOOLCHAIN}" '-DVCPKG_TARGET_TRIPLET=x64-windows' -DVCPKG_MANIFEST_MODE=OFF -DSKIP_UPDATER=OFF -DCMAKE_BUILD_TYPE=Release "-DNKR_DEFAULT_VERSION=${INPUT_VERSION}" "-DBUILD_GO_PARTS=OFF" -S . -B build
-          cmake --build build --config Release --verbose
+          cmake --build build --config Release
           source ./script/deploy_windows.sh "x86_64"
 
       - name: Upload Windows x64 binaries
@@ -158,17 +197,18 @@ jobs:
             deployment/*-installer.exe
 
       - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/')
+        if: env.SHOULD_RELEASE == 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="${GITHUB_REF_NAME}"
+          TAG="v${INPUT_VERSION#v}"
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             if [ -f "changelogs/${TAG#v}.txt" ]; then
-              gh release create "$TAG" --title "$TAG" --notes-file "changelogs/${TAG#v}.txt"
+              gh release create "$TAG" deployment/*.zip deployment/*-installer.exe --target "${GITHUB_SHA}" --title "$TAG" --notes-file "changelogs/${TAG#v}.txt"
             else
-              gh release create "$TAG" --title "$TAG" --notes "NekoBox Windows x64 ($TAG)"
+              gh release create "$TAG" deployment/*.zip deployment/*-installer.exe --target "${GITHUB_SHA}" --title "$TAG" --notes "NekoBox Windows x64 ($TAG)"
             fi
+          else
+            gh release upload "$TAG" deployment/*.zip deployment/*-installer.exe --clobber
           fi
-          gh release upload "$TAG" deployment/*.zip deployment/*-installer.exe --clobber

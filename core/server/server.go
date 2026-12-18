@@ -416,7 +416,7 @@ func (s *server) ListConnections(ctx context.Context, in *gen.EmptyReq) (*gen.Li
 	}
 	manager := service.PtrFromContext[trafficcontrol.Manager](internal.BoxInstance.Context())
 	if manager == nil {
-		return out, errors.New("no traffic manager found")
+		return out, nil
 	}
 	connections := manager.Connections()
 

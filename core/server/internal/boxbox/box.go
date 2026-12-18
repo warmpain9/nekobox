@@ -249,15 +249,15 @@ func New(options Options) (*Box, error) {
 	if err != nil {
 		return nil, E.Cause(err, "initialize router")
 	}
+	trafficManager := trafficcontrol.NewManager()
+	service.MustRegisterPtr(ctx, trafficManager)
+	router.AppendTracker(trafficManager)
+	internalServices = append(internalServices, trafficManager)
+	// QueryStats reads these durable per-outbound counters from the box context.
+	trafficCounters := NewTrafficCounters(outboundManager, endpointManager)
+	service.MustRegisterPtr(ctx, trafficCounters)
+	router.AppendTracker(trafficCounters)
 	if needClashAPI || needAPIService || options.PlatformLogWriter != nil {
-		trafficManager := trafficcontrol.NewManager()
-		service.MustRegisterPtr(ctx, trafficManager)
-		router.AppendTracker(trafficManager)
-		internalServices = append(internalServices, trafficManager)
-		// QueryStats reads these durable per-outbound counters from the box context.
-		trafficCounters := NewTrafficCounters(outboundManager, endpointManager)
-		service.MustRegisterPtr(ctx, trafficCounters)
-		router.AppendTracker(trafficCounters)
 		var clashDefaultMode string
 		if experimentalOptions.ClashAPI != nil {
 			clashDefaultMode = experimentalOptions.ClashAPI.DefaultMode

@@ -129,9 +129,13 @@ if [[ "$SKIP_ZIP" == 'true' ]]
 then
 mv "$ARCH" "$version_standalone-$ARCH"
 else
-mv "$ARCH" nekobox
-zip -9 -r "$version_standalone-$ARCH.zip" nekobox
-rm -rf nekobox
+  mv "$ARCH" nekobox
+  if command -v 7z >/dev/null 2>&1; then
+    7z a -tzip -mx=5 "$version_standalone-$ARCH.zip" nekobox
+  else
+    zip -9 -r "$version_standalone-$ARCH.zip" nekobox
+  fi
+  rm -rf nekobox
 fi
 
 popd

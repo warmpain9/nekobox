@@ -155,6 +155,7 @@ static void NormalizeFullConfigDnsForRuntime(QJsonObject &config) {
       }
       auto rule = ruleRef.toObject();
       rule.remove("rule_set_ip_cidr_accept_empty");
+      rule.remove("strategy");
       if ((rule.contains("ip_cidr") || rule.contains("ip_is_private") ||
            rule.contains("ip_accept_any")) &&
           !rule.contains("match_response")) {
@@ -167,6 +168,29 @@ static void NormalizeFullConfigDnsForRuntime(QJsonObject &config) {
   if (!cleanServers.isEmpty()) {
     dns["servers"] = cleanServers;
     config["dns"] = dns;
+  }
+  auto route = config["route"].toObject();
+  auto routeRules = route["rules"].toArray();
+  if (!routeRules.isEmpty()) {
+    bool routeModified = false;
+    QJsonArray cleanRouteRules;
+    for (const auto &ruleRef : routeRules) {
+      if (!ruleRef.isObject()) {
+        cleanRouteRules.append(ruleRef);
+        continue;
+      }
+      auto rule = ruleRef.toObject();
+      if (rule["action"].toString() == "sniff" &&
+          rule.contains("override_destination")) {
+        rule.remove("override_destination");
+        routeModified = true;
+      }
+      cleanRouteRules.append(rule);
+    }
+    if (routeModified) {
+      route["rules"] = cleanRouteRules;
+      config["route"] = route;
+    }
   }
 }
 
@@ -1747,9 +1771,6 @@ skip_multiple_jobs:
         {"domain_regex", directRegexes},   {"action", "route"},
         {"server", "dns-direct"},
     };
-    if (!dataStore->routing->direct_dns_strategy.isEmpty()) {
-      directDnsRule["strategy"] = dataStore->routing->direct_dns_strategy;
-    }
     dnsRules += directDnsRule;
   }
 
