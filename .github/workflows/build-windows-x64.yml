@@ -112,10 +112,24 @@ jobs:
         with:
           choco: zip curl jq
 
-      - name: Install Customized Qt
-        uses: qr243vbi/qt6windows7@main
+      - name: Cache Qt 6.10.0 x86_64
+        id: cache-qt
+        uses: actions/cache@v4
         with:
-          version: 6.10.0_x86_64
+          path: Qt_6.10.0_x86_64
+          key: Qt6-6.10.0_x86_64-v1
+
+      - name: Install Qt 6.10.0 x86_64
+        shell: bash
+        run: |
+          if [[ "${{ steps.cache-qt.outputs.cache-hit }}" != "true" ]]; then
+            curl -fLso qt.zip "https://github.com/qr243vbi/qt6windows7/releases/download/v6.10.0_x86_64/Qt_6.10.0_x86_64.zip"
+            mkdir -p Qt_6.10.0_x86_64
+            7z x -y qt.zip -oQt_6.10.0_x86_64
+            rm -f qt.zip
+          fi
+          echo "QT6_DIR=${{ github.workspace }}\Qt_6.10.0_x86_64" >> "$GITHUB_ENV"
+          echo "${{ github.workspace }}\Qt_6.10.0_x86_64\bin" >> "$GITHUB_PATH"
 
       - name: Windows - Generate MakeFile and Build
         shell: bash
