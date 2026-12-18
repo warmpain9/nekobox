@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/google/shlex"
+	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/common/trafficcontrol"
 	E "github.com/sagernet/sing/common/exceptions"
 	"github.com/sagernet/sing/service"
