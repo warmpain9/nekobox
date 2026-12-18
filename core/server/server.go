@@ -16,12 +16,12 @@ import (
 
 	//	"nekobox_core/internal/sys"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/google/shlex"
-	"github.com/sagernet/sing-box/adapter"
-	"github.com/sagernet/sing-box/experimental/clashapi"
+	"github.com/sagernet/sing-box/common/trafficcontrol"
 	E "github.com/sagernet/sing/common/exceptions"
 	"github.com/sagernet/sing/service"
 )
@@ -66,26 +66,27 @@ func (s *server) CacheHTTP(ctx context.Context, in *gen.CacheURLRequest) (*gen.C
 
 func (s *server) Start(ctx context.Context, in *gen.LoadConfigReq) (*gen.ErrorResp, error) {
 	out := new(gen.ErrorResp)
+	if internal.BoxInstance != nil {
+		out.Error = "instance already started"
+		return out, nil
+	}
 	var err error
 
 	defer func() {
 		if err != nil {
-			out.Error = (err.Error())
+			out.Error = err.Error()
+			if internal.ExtraProcess != nil {
+				internal.ExtraProcess.Stop()
+				internal.ExtraProcess = nil
+			}
 			internal.BoxInstance = nil
-		} else {
-			context.AfterFunc(internal.BoxInstance.StartCtx, func() {
-				internal.ResetSystemProxy()
-			})
+			internal.InstanceCancel = nil
+			_ = internal.ResetSystemProxy()
 		}
 	}()
 
 	if internal.Debug {
 		log.Println("Start:", in.CoreConfig)
-	}
-
-	if internal.BoxInstance != nil {
-		err = errors.New("instance already started")
-		return out, nil
 	}
 
 	if in.NeedExtraProcess {
@@ -192,9 +193,14 @@ func (s *server) Stop(ctx context.Context, in *gen.EmptyReq) (*gen.ErrorResp, er
 	//			log.Println("Failed to unset system DNS:", err)
 	//		}
 	//	}
-	internal.BoxInstance.CloseWithTimeout(internal.InstanceCancel, time.Second*2, log.Println)
+	if internal.InstanceCancel != nil {
+		internal.BoxInstance.CloseWithTimeout(internal.InstanceCancel, time.Second*2, log.Println)
+	} else {
+		_ = internal.BoxInstance.Close()
+	}
 
 	internal.BoxInstance = nil
+	internal.InstanceCancel = nil
 
 	if internal.ExtraProcess != nil {
 		internal.ExtraProcess.Stop()
@@ -242,7 +248,14 @@ func (s *server) IPTest(ctx context.Context, in *gen.IPTestRequest) (*gen.QueryI
 	if err != nil {
 		return nil, err
 	}
-	defer testInstance.CloseWithTimeout(cancel, 2*time.Second, log.Println)
+	if cancel != nil {
+		defer cancel()
+	}
+	defer func() {
+		if testInstance != nil {
+			_ = testInstance.Close()
+		}
+	}()
 
 	outboundTags := in.OutboundTags
 	if in.UseDefaultOutbound {
@@ -312,8 +325,14 @@ func (s *server) Test(ctx context.Context, in *gen.TestReq) (*gen.TestResp, erro
 		if err != nil {
 			return out, err
 		}
-		defer cancel()
-		defer testInstance.Close()
+		if cancel != nil {
+			defer cancel()
+		}
+		defer func() {
+			if testInstance != nil {
+				_ = testInstance.Close()
+			}
+		}()
 	}
 
 	outboundTags := in.OutboundTags
@@ -378,36 +397,14 @@ func (s *server) QueryStats(ctx context.Context, in *gen.EmptyReq) (*gen.QuerySt
 	out := new(gen.QueryStatsResp)
 	out.Ups = make(map[string]int64)
 	out.Downs = make(map[string]int64)
-	if internal.BoxInstance != nil {
-		clash := service.FromContext[adapter.ClashServer](internal.BoxInstance.Context())
-		if clash != nil {
-			cApi, ok := clash.(*clashapi.Server)
-			if !ok {
-				log.Println("Failed to assert clash server")
-				return out, E.New("invalid clash server type")
-			}
-			outbounds := service.FromContext[adapter.OutboundManager](internal.BoxInstance.Context())
-			if outbounds == nil {
-				log.Println("Failed to get outbound manager")
-				return out, E.New("nil outbound manager")
-			}
-			endpoints := service.FromContext[adapter.EndpointManager](internal.BoxInstance.Context())
-			if endpoints == nil {
-				log.Println("Failed to get endpoint manager")
-				return out, E.New("nil endpoint manager")
-			}
-			for _, ob := range outbounds.Outbounds() {
-				u, d := cApi.TrafficManager().TotalOutbound(ob.Tag())
-				out.Ups[ob.Tag()] = u
-				out.Downs[ob.Tag()] = d
-			}
-			for _, ep := range endpoints.Endpoints() {
-				u, d := cApi.TrafficManager().TotalOutbound(ep.Tag())
-				out.Ups[ep.Tag()] = u
-				out.Downs[ep.Tag()] = d
-			}
-		}
+	if internal.BoxInstance == nil {
+		return out, nil
 	}
+	counters := service.PtrFromContext[boxbox.TrafficCounters](internal.BoxInstance.Context())
+	if counters == nil {
+		return out, nil
+	}
+	counters.TakeAll(out.Ups, out.Downs)
 	return out, nil
 }
 
@@ -416,21 +413,17 @@ func (s *server) ListConnections(ctx context.Context, in *gen.EmptyReq) (*gen.Li
 	if internal.BoxInstance == nil {
 		return out, nil
 	}
-	if service.FromContext[adapter.ClashServer](internal.BoxInstance.Context()) == nil {
-		return out, errors.New("no clash server found")
+	manager := service.PtrFromContext[trafficcontrol.Manager](internal.BoxInstance.Context())
+	if manager == nil {
+		return out, errors.New("no traffic manager found")
 	}
-	clash, ok := service.FromContext[adapter.ClashServer](internal.BoxInstance.Context()).(*clashapi.Server)
-	if !ok {
-		return out, errors.New("invalid state, should not be here")
-	}
-	connections := clash.TrafficManager().Connections()
+	connections := manager.Connections()
 
 	res := make([]*gen.ConnectionMetaData, 0)
 	for _, c := range connections {
 		process := ""
 		if c.Metadata.ProcessInfo != nil {
-			spl := strings.Split(c.Metadata.ProcessInfo.ProcessPath, string(os.PathSeparator))
-			process = spl[len(spl)-1]
+			process = filepath.Base(c.Metadata.ProcessInfo.ProcessPath)
 		}
 		r := &gen.ConnectionMetaData{
 			ID:        (c.ID.String()),
@@ -473,8 +466,14 @@ func (s *server) SpeedTest(ctx context.Context, in *gen.SpeedTestRequest) (*gen.
 		if err != nil {
 			return out, err
 		}
-		defer cancel()
-		defer testInstance.Close()
+		if cancel != nil {
+			defer cancel()
+		}
+		defer func() {
+			if testInstance != nil {
+				_ = testInstance.Close()
+			}
+		}()
 	}
 
 	if in.TestCurrent {

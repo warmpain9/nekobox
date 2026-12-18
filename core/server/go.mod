@@ -1,23 +1,23 @@
 module nekobox_core
 
-go 1.25.0
+go 1.26.4
 
 require (
-	github.com/Microsoft/go-winio v0.6.2
-	github.com/apache/thrift v0.24.0
-	github.com/dustin/go-humanize v1.0.1
+	github.com/Microsoft/go-winio v0.6.4
+	github.com/apache/thrift v0.25.0
+	github.com/dustin/go-humanize v1.1.0
 	github.com/giert/taskmaster v0.1.1
 	github.com/gofrs/uuid/v5 v5.5.1
 	github.com/google/shlex v0.0.0-20191202100458-e7afc7fbc510
 	github.com/oschwald/maxminddb-golang v1.13.1
 	github.com/qr243vbi/cmdescape v0.0.0-20260403201713-ba83a3d191f9
-	github.com/sagernet/quic-go v0.59.0-sing-box-mod.4
-	github.com/sagernet/sing v0.8.14
-	github.com/sagernet/sing-box v1.13.19
-	github.com/sagernet/sing-tun v0.8.13
+	github.com/sagernet/quic-go v0.61.0-sing-box-mod.12
+	github.com/sagernet/sing v0.9.7-0.20261215065025-7151e5119da6
+	github.com/sagernet/sing-box v1.14.10
+	github.com/sagernet/sing-tun v0.9.7-0.20261215065133-72d5a0b1f096
 	github.com/spf13/cobra v1.10.2
-	golang.org/x/crypto v0.55.0
-	golang.org/x/sys v0.47.0
+	golang.org/x/crypto v0.58.0
+	golang.org/x/sys v0.49.0
 	golang.zx2c4.com/wireguard/wgctrl v0.0.0-20241231184526-a9ab2273dd10
 	kernel.org/pub/linux/libs/security/libcap/cap v1.2.78
 )
@@ -175,8 +175,28 @@ require (
 	lukechampine.com/blake3 v1.3.0 // indirect
 )
 
-replace github.com/sagernet/sing-box => github.com/qr243vbi/sing-box v1.13.19-mod3
+replace github.com/sagernet/sing-box => github.com/shtorm-7/sing-box-extended v1.14.10-extended-2.7.6
 
-replace github.com/sagernet/sing-tun => github.com/qr243vbi/sing-tun v0.9.0-mod1
+replace github.com/sagernet/wireguard-go => github.com/shtorm-7/wireguard-go v0.0.8-extended-1.6.4
 
-replace github.com/sagernet/sing-vmess => github.com/starifly/sing-vmess v0.2.8-mod.1
+replace github.com/sagernet/tailscale => github.com/shtorm-7/tailscale v1.102.1-sing-box-1.14-mod.5-extended-1.0.5
+
+replace github.com/ameshkov/dnscrypt/v2 => github.com/shtorm-7/dnscrypt/v2 v2.4.0-extended-1.0.0
+
+replace github.com/sagernet/sing-vmess => github.com/shtorm-7/sing-vmess v0.2.9-extended-1.0.3
+
+replace github.com/dolonet/mtg-multi => github.com/shtorm-7/mtg-multi v1.12.0-extended-1.0.0
+
+replace github.com/Diniboy1123/connect-ip-go => github.com/shtorm-7/connect-ip-go v1.0.0-extended-1.1.1
+
+replace github.com/shtorm-7/go-cache/v2 => github.com/shtorm-7/go-cache/v2 v2.1.0-extended-1.2.0
+
+replace github.com/sagernet/sing => github.com/shtorm-7/sing v0.9.7-extended-1.2.4
+
+replace github.com/sagernet/sing-mux => github.com/shtorm-7/sing-mux v0.3.10-extended-1.1.2
+
+replace github.com/shtorm-7/rmux => github.com/shtorm-7/rmux v1.0.2
+
+replace github.com/kulikov0/headless-client => github.com/shtorm-7/headless-client v0.1.0-extended-1.0.0
+
+replace github.com/sagernet/gvisor => github.com/nintendobox/gvisor v0.0.3-fix

@@ -110,7 +110,7 @@ func (d *DnsManager) isIfcDNSDhcp(ifc control.Interface) (dhcp bool, err error) 
 		return false, err
 	}
 
-	key, err := registry.OpenKey(registry.LOCAL_MACHINE, `SYSTEM\\CurrentControlSet\\Services\\Tcpip\\Parameters\\Interfaces\\`+guidStr, registry.QUERY_VALUE)
+	key, err := registry.OpenKey(registry.LOCAL_MACHINE, `SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces\`+guidStr, registry.QUERY_VALUE)
 	if err != nil {
 		log.Println("getNameServersForInterface OpenKey:", err)
 		return false, err
@@ -243,7 +243,6 @@ func (d *DnsManager) SetSystemDNS(ifc *control.Interface, clear bool) error {
 	if clear {
 		dnsIsSet = false
 		d.restoreSystemDNS(*ifc)
-		return nil
 		return nil
 	} else {
 		dnsIsSet = true

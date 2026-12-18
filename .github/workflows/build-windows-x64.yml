@@ -4,17 +4,19 @@ on:
   push:
     branches:
       - stable-5.11.28.3
+    tags:
+      - "v*"
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
   actions: read
 
 jobs:
   build-go:
     runs-on: ubuntu-latest
     env:
-      INPUT_VERSION: 5.11.28.3-fork.${{ github.run_number }}
+      INPUT_VERSION: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('5.11.28.4-fork.{0}', github.run_number) }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -26,13 +28,13 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ./deployment
-          key: CommonCache-windows-amd64-${{ hashFiles('script/build_go.sh', 'core/CMakeLists.txt', 'core/server/**') }}-1.25.9
+          key: CommonCache-windows-amd64-${{ hashFiles('script/build_go.sh', 'core/CMakeLists.txt', 'core/server/**') }}-1.26.4
 
       - name: Setup Go
         if: steps.cache-common.outputs.cache-hit != 'true'
         uses: actions/setup-go@v5
         with:
-          go-version: "1.25.9"
+          go-version: "1.26.4"
           cache-dependency-path: core/server/go.sum
 
       - name: Install thrift-compiler
@@ -66,7 +68,7 @@ jobs:
     runs-on: windows-2022
     env:
       ACTIONS_ALLOW_UNSECURE_COMMANDS: true
-      INPUT_VERSION: 5.11.28.3-fork.${{ github.run_number }}
+      INPUT_VERSION: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('5.11.28.4-fork.{0}', github.run_number) }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -118,6 +120,7 @@ jobs:
       - name: Windows - Generate MakeFile and Build
         shell: bash
         run: |
+          export INPUT_VERSION="${INPUT_VERSION#v}"
           export PATH="$(realpath "$(cygpath -u '${{ github.workspace }}/../../src/installed/x64-windows/tools/Qt6/bin')"):$PATH"
           export PATH="$(realpath "$(cygpath -u '${{ github.workspace }}/../../src/installed/x64-windows/bin')"):$PATH"
           if ! command -v windeployqt
@@ -138,3 +141,15 @@ jobs:
           path: |
             deployment/*.zip
             deployment/*-installer.exe
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --title "$TAG" --notes "NekoBox Windows x64 ($TAG)"
+          fi
+          gh release upload "$TAG" deployment/*.zip deployment/*-installer.exe --clobber

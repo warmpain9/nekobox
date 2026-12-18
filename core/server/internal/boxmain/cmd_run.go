@@ -45,8 +45,9 @@ func parseConfig(ctx context.Context, configContent []byte) (*option.Options, er
 }
 
 func Create(configContent []byte) (*boxbox.Box, context.CancelFunc, error) {
-	preRun(nil, nil)
-	options, err := parseConfig(globalCtx, configContent)
+	// Fresh context per call: concurrent boxes sharing one service.Registry clobber each other's OutboundManager.
+	ctx := newBoxContext()
+	options, err := parseConfig(ctx, configContent)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -56,7 +57,7 @@ func Create(configContent []byte) (*boxbox.Box, context.CancelFunc, error) {
 		}
 		options.Log.DisableColor = true
 	}
-	ctx, cancel := context.WithCancel(globalCtx)
+	ctx, cancel := context.WithCancel(ctx)
 	instance, err := boxbox.New(boxbox.Options{
 		Context: ctx,
 		Options: *options,
