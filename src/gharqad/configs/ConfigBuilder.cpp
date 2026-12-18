@@ -1512,10 +1512,21 @@ skip_multiple_jobs:
   }
 
   // direct
-  status->outbounds += QJsonObject{
+  const QString effectiveDirectStrategy =
+      !dataStore->routing->direct_dns_strategy.isEmpty()
+          ? dataStore->routing->direct_dns_strategy
+          : dataStore->routing->outbound_domain_strategy;
+  QJsonObject directOutbound{
       {"type", "direct"},
       {"tag", "direct"},
   };
+  if (!effectiveDirectStrategy.isEmpty()) {
+    directOutbound["domain_resolver"] = QJsonObject{
+        {"server", "dns-direct"},
+        {"strategy", effectiveDirectStrategy},
+    };
+  }
+  status->outbounds += directOutbound;
   status->outbounds += QJsonObject{
       {"type", "block"},
       {"tag", "block"},
@@ -1630,6 +1641,34 @@ skip_multiple_jobs:
       InsertTunSplitRules(routeRules, split->proxy, split->direct, split->block);
     }
 
+    auto appendDirectMatchers = [&](QJsonObject &obj) {
+      if (!directRuleSets.isEmpty()) obj["rule_set"] = directRuleSets;
+      if (!directDomains.isEmpty()) obj["domain"] = directDomains;
+      if (!directSuffixes.isEmpty()) obj["domain_suffix"] = directSuffixes;
+      if (!directKeywords.isEmpty()) obj["domain_keyword"] = directKeywords;
+      if (!directRegexes.isEmpty()) obj["domain_regex"] = directRegexes;
+    };
+
+    if (!blockAll && needDirectDnsRules &&
+        !dataStore->routing->direct_dns_strategy.isEmpty()) {
+      QJsonObject directResolveRule{
+          {"action", "resolve"},
+          {"server", "dns-direct"},
+          {"strategy", dataStore->routing->direct_dns_strategy},
+      };
+      appendDirectMatchers(directResolveRule);
+      int resolveInsertIdx = 0;
+      while (resolveInsertIdx < routeRules.size()) {
+        const auto action = routeRules[resolveInsertIdx].toObject()["action"].toString();
+        if (action == "sniff" || action == "hijack-dns" || action == "resolve") {
+          resolveInsertIdx++;
+        } else {
+          break;
+        }
+      }
+      routeRules.insert(resolveInsertIdx, directResolveRule);
+    }
+
     routeObj["rules"] = routeRules;
 
     if (dataStore->enable_dns_server) {
@@ -1675,9 +1714,20 @@ skip_multiple_jobs:
   QJsonArray dnsServers;
   QJsonArray dnsRules;
 
-  routeObj["default_domain_resolver"] = QJsonObject{
-      {"server", "dns-direct"},
-      {"strategy", dataStore->routing->outbound_domain_strategy},
+  QJsonObject defaultResolver{{"server", "dns-direct"}};
+  if (!dataStore->routing->outbound_domain_strategy.isEmpty()) {
+    defaultResolver["strategy"] = dataStore->routing->outbound_domain_strategy;
+  }
+  routeObj["default_domain_resolver"] = defaultResolver;
+
+  auto buildDnsDomainResolver = [&]() -> QJsonValue {
+    if (!dataStore->routing->outbound_domain_strategy.isEmpty()) {
+      return QJsonObject{
+          {"server", "dns-local"},
+          {"strategy", dataStore->routing->outbound_domain_strategy},
+      };
+    }
+    return QString("dns-local");
   };
 
   // Remote
@@ -1695,7 +1745,7 @@ skip_multiple_jobs:
     auto remoteDnsObj =
         BuildDnsObject(dataStore->routing->remote_dns, dataStore->spmode_vpn);
     remoteDnsObj["tag"] = "dns-remote";
-    remoteDnsObj["domain_resolver"] = "dns-local";
+    remoteDnsObj["domain_resolver"] = buildDnsDomainResolver();
     remoteDnsObj["detour"] = tagProxy;
     dnsServers += remoteDnsObj;
   }
@@ -1704,7 +1754,7 @@ skip_multiple_jobs:
   auto directDNSAddress = dataStore->routing->direct_dns;
   auto directDnsObj = BuildDnsObject(directDNSAddress, dataStore->spmode_vpn);
   directDnsObj["tag"] = "dns-direct";
-  directDnsObj["domain_resolver"] = "dns-local";
+  directDnsObj["domain_resolver"] = buildDnsDomainResolver();
 
   // default dns server
   if (dataStore->routing->dns_final_out_direct) {
@@ -1764,25 +1814,68 @@ skip_multiple_jobs:
     });
   }
 
+  const QString directDnsStrat = dataStore->routing->direct_dns_strategy;
+  const QString remoteDnsStrat = dataStore->routing->remote_dns_strategy;
+  const QString defaultDnsStrat =
+      dataStore->routing->dns_final_out_direct ? directDnsStrat : remoteDnsStrat;
+
+  auto appendDirectDnsMatchers = [&](QJsonObject &obj) {
+    if (!directRuleSets.isEmpty()) obj["rule_set"] = directRuleSets;
+    if (!directDomains.isEmpty()) obj["domain"] = directDomains;
+    if (!directSuffixes.isEmpty()) obj["domain_suffix"] = directSuffixes;
+    if (!directKeywords.isEmpty()) obj["domain_keyword"] = directKeywords;
+    if (!directRegexes.isEmpty()) obj["domain_regex"] = directRegexes;
+  };
+
   if (needDirectDnsRules && !blockAll) {
-    QJsonObject directDnsRule = {
-        {"rule_set", directRuleSets},      {"domain", directDomains},
-        {"domain_suffix", directSuffixes}, {"domain_keyword", directKeywords},
-        {"domain_regex", directRegexes},   {"action", "route"},
+    if (directDnsStrat == "ipv4_only" || directDnsStrat == "ipv6_only") {
+      QJsonObject blockIpVerRule{
+          {"query_type", directDnsStrat == "ipv4_only" ? "AAAA" : "A"},
+          {"action", "predefined"},
+          {"rcode", "NOERROR"},
+      };
+      appendDirectDnsMatchers(blockIpVerRule);
+      dnsRules += blockIpVerRule;
+    }
+    QJsonObject directDnsRule{
+        {"action", "route"},
         {"server", "dns-direct"},
     };
+    appendDirectDnsMatchers(directDnsRule);
     dnsRules += directDnsRule;
+  }
+
+  if (!blockAll &&
+      (defaultDnsStrat == "ipv4_only" || defaultDnsStrat == "ipv6_only")) {
+    dnsRules += QJsonObject{
+        {"query_type", defaultDnsStrat == "ipv4_only" ? "AAAA" : "A"},
+        {"action", "predefined"},
+        {"rcode", "NOERROR"},
+    };
   }
 
   // Fakedns
   if (dataStore->fake_dns && !blockAll) {
-    dnsServers += QJsonObject{
+    QJsonObject fakeServer{
         {"tag", "dns-fake"},
         {"type", "fakeip"},
-        {"inet4_range", "198.18.0.0/15"},
-        {"inet6_range", "fc00::/18"},
     };
-    dnsRules += QJsonObject{{"query_type", QJsonArray{"A", "AAAA"}},
+    if (defaultDnsStrat != "ipv6_only") {
+      fakeServer["inet4_range"] = "198.18.0.0/15";
+    }
+    if (defaultDnsStrat != "ipv4_only") {
+      fakeServer["inet6_range"] = "fc00::/18";
+    }
+    dnsServers += fakeServer;
+    QJsonArray fakeQueryTypes;
+    if (defaultDnsStrat == "ipv4_only") {
+      fakeQueryTypes = QJsonArray{"A"};
+    } else if (defaultDnsStrat == "ipv6_only") {
+      fakeQueryTypes = QJsonArray{"AAAA"};
+    } else {
+      fakeQueryTypes = QJsonArray{"A", "AAAA"};
+    }
+    dnsRules += QJsonObject{{"query_type", fakeQueryTypes},
                             {"action", "route"},
                             {"server", "dns-fake"}};
   }
@@ -1798,15 +1891,11 @@ skip_multiple_jobs:
   dns["servers"] = dnsServers;
   dns["rules"] = dnsRules;
 
-  if (dataStore->routing->dns_final_out_direct) {
-    if (!dataStore->routing->direct_dns_strategy.isEmpty()) {
-      dns["strategy"] = dataStore->routing->direct_dns_strategy;
-    }
-  } else {
+  if (!dataStore->routing->dns_final_out_direct) {
     dns["final"] = "dns-remote";
-    if (!dataStore->routing->remote_dns_strategy.isEmpty()) {
-      dns["strategy"] = dataStore->routing->remote_dns_strategy;
-    }
+  }
+  if (!defaultDnsStrat.isEmpty()) {
+    dns["strategy"] = defaultDnsStrat;
   }
 
   if (dataStore->routing->use_dns_object) {

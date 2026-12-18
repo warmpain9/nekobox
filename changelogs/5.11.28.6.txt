@@ -1,0 +1,6 @@
+NekoBox Windows x64 5.11.28.6
+
+Fixes:
+- Enforce `direct_dns_strategy`, `remote_dns_strategy`, `outbound_domain_strategy`, and `domain_strategy` consistently across sing-box 1.14 DNS `Exchange` (TUN `hijack-dns`), FakeIP, `route.rules` (`action: "resolve"` for direct domains), `direct` outbound `domain_resolver`, and DNS server `domain_resolver` (`ConfigBuilder.cpp`).
+- Prevents Windows TUN IPv6 fallback errors (`An invalid argument was supplied` on `direct` outbound) when `ipv4_only` is configured.
+- Fix route profile save bug where rules entered on the Basic Routes tab were discarded if the Advanced list was previously empty (`RouteItem.cpp`).

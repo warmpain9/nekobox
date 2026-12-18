@@ -535,6 +535,16 @@ void RouteItem::accept() {
         return;
     }
 
+    QString res = commitSimpleBoxes();
+    if (!res.isEmpty())
+    {
+        runOnUiThread([=,this]
+        {
+            MessageBoxWarning(tr("Invalid rules"), tr("Some rules could not be added, fix them before saving:\n") + res);
+        });
+        return;
+    }
+
     QList<std::shared_ptr<Configs::RouteRule>> tmpChain;
     for (const auto& item: chain->Rules) {
         if (!item->isEmpty()) {
@@ -548,16 +558,6 @@ void RouteItem::accept() {
 
     if (chain->Rules.empty()) {
         MessageBoxInfo(tr("Empty Route Profile"), tr("No valid rules are in the profile"));
-        return;
-    }
-
-    QString res = commitSimpleBoxes();
-    if (!res.isEmpty())
-    {
-        runOnUiThread([=,this]
-        {
-            MessageBoxWarning(tr("Invalid rules"), tr("Some rules could not be added, fix them before saving:\n") + res);
-        });
         return;
     }
     chain->defaultOutboundID = Configs::stringToOutboundID(
