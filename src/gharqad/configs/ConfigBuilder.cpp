@@ -368,6 +368,41 @@ label1:
   return QJsonObject{};
 }
 
+static void InsertTunSplitRules(QJsonArray &routeRules,
+                                const QStringList &proxyApps,
+                                const QStringList &directApps,
+                                const QStringList &blockApps) {
+  int insertIndex = 0;
+  while (insertIndex < routeRules.size()) {
+    const auto action = routeRules[insertIndex].toObject()["action"].toString();
+    if (action == "sniff" || action == "hijack-dns" || action == "resolve") {
+      insertIndex++;
+    } else {
+      break;
+    }
+  }
+  if (!proxyApps.isEmpty()) {
+    routeRules.insert(
+        insertIndex++,
+        QJsonObject{{"action", "route"},
+                    {"outbound", "proxy"},
+                    {"process_path", QListStr2QJsonArray(proxyApps)}});
+  }
+  if (!directApps.isEmpty()) {
+    routeRules.insert(
+        insertIndex++,
+        QJsonObject{{"action", "route"},
+                    {"outbound", "direct"},
+                    {"process_path", QListStr2QJsonArray(directApps)}});
+  }
+  if (!blockApps.isEmpty()) {
+    routeRules.insert(
+        insertIndex++,
+        QJsonObject{{"action", "reject"},
+                    {"process_path", QListStr2QJsonArray(blockApps)}});
+  }
+}
+
 static QJsonArray BuildNekoboxTunRulesForFullConfig(
     const std::shared_ptr<BuildConfigStatus> &status, QJsonObject &config);
 
@@ -941,6 +976,41 @@ static void AppendMissingRuleSet(QJsonObject &route, const QJsonObject &ruleSet)
   route["rule_set"] = ruleSets;
 }
 
+static void InsertTunSplitRules(QJsonArray &routeRules,
+                                const QStringList &proxyApps,
+                                const QStringList &directApps,
+                                const QStringList &blockApps) {
+  int insertIndex = 0;
+  while (insertIndex < routeRules.size()) {
+    const auto action = routeRules[insertIndex].toObject()["action"].toString();
+    if (action == "sniff" || action == "hijack-dns" || action == "resolve") {
+      insertIndex++;
+    } else {
+      break;
+    }
+  }
+  if (!proxyApps.isEmpty()) {
+    routeRules.insert(
+        insertIndex++,
+        QJsonObject{{"action", "route"},
+                    {"outbound", "proxy"},
+                    {"process_path", QListStr2QJsonArray(proxyApps)}});
+  }
+  if (!directApps.isEmpty()) {
+    routeRules.insert(
+        insertIndex++,
+        QJsonObject{{"action", "route"},
+                    {"outbound", "direct"},
+                    {"process_path", QListStr2QJsonArray(directApps)}});
+  }
+  if (!blockApps.isEmpty()) {
+    routeRules.insert(
+        insertIndex++,
+        QJsonObject{{"action", "reject"},
+                    {"process_path", QListStr2QJsonArray(blockApps)}});
+  }
+}
+
 static QJsonArray BuildNekoboxTunRulesForFullConfig(
     const std::shared_ptr<BuildConfigStatus> &status, QJsonObject &config) {
   auto routeChain =
@@ -1001,21 +1071,7 @@ static QJsonArray BuildNekoboxTunRulesForFullConfig(
 
   auto routeRules = routeChain->get_route_rules(false, false, outboundMap);
   auto split = dataStore->routing->tun_split;
-  if (!split->proxy.isEmpty()) {
-    routeRules += QJsonObject{{"action", "route"},
-                              {"outbound", "proxy"},
-                              {"process_path", QListStr2QJsonArray(split->proxy)}};
-  }
-  if (!split->direct.isEmpty()) {
-    routeRules += QJsonObject{
-        {"action", "route"},
-        {"outbound", "direct"},
-        {"process_path", QListStr2QJsonArray(split->direct)}};
-  }
-  if (!split->block.isEmpty()) {
-    routeRules += QJsonObject{{"action", "reject"},
-                              {"process_path", QListStr2QJsonArray(split->block)}};
-  }
+  InsertTunSplitRules(routeRules, split->proxy, split->direct, split->block);
   return routeRules;
 }
 
@@ -1163,28 +1219,49 @@ QJsonObject BuildDnsObject(QString address, bool tunEnabled) {
   } else if (address.startsWith("https://")) {
     type = "https";
     addr = addr.replace("https://", "");
-    if (addr.contains("/")) {
-      path = addr.split("/").last();
-      addr = addr.left(addr.indexOf("/"));
+    int slash_index = addr.indexOf('/');
+    if (slash_index >= 0) {
+      path = addr.mid(slash_index);
+      addr = addr.left(slash_index);
     }
   } else if (address.startsWith("h3://")) {
     type = "h3";
     addr = addr.replace("h3://", "");
-    if (addr.contains("/")) {
-      path = addr.split("/").last();
-      addr = addr.left(addr.indexOf("/"));
+    int slash_index = addr.indexOf('/');
+    if (slash_index >= 0) {
+      path = addr.mid(slash_index);
+      addr = addr.left(slash_index);
     }
   }
-  int colon_index = addr.lastIndexOf(u';');
-
-  if (colon_index >= 0 && (colon_index + 1) < addr.size())
-  {
+  if (addr.startsWith('[')) {
+    int close_bracket = addr.indexOf(']');
+    if (close_bracket > 1) {
+      QString host = addr.mid(1, close_bracket - 1);
+      QString rest = addr.mid(close_bracket + 1);
+      if (rest.startsWith(':')) {
+        bool ok = false;
+        int parsed_port = rest.mid(1).toInt(&ok);
+        if (ok) {
+          port = parsed_port;
+        }
+      }
+      addr = host;
+    }
+  } else if (addr.count(':') == 1) {
+    int colon_index = addr.lastIndexOf(':');
     bool ok = false;
-    int parsed_port = addr.sliced(colon_index + 1).toInt(&ok);  
-    if (ok)
-    {
+    int parsed_port = addr.sliced(colon_index + 1).toInt(&ok);
+    if (ok) {
       port = parsed_port;
-      addr.truncate(colon_index); 
+      addr.truncate(colon_index);
+    }
+  } else if (addr.count(';') == 1) {
+    int semi_index = addr.lastIndexOf(';');
+    bool ok = false;
+    int parsed_port = addr.sliced(semi_index + 1).toInt(&ok);
+    if (ok) {
+      port = parsed_port;
+      addr.truncate(semi_index);
     }
   }
   QJsonObject res = {
@@ -1481,6 +1558,8 @@ skip_multiple_jobs:
     if (dataStore->routing->sniffing_mode != SniffingMode::DISABLE) {
       auto sniffRule = std::make_shared<RouteRule>();
       sniffRule->action = "sniff";
+      sniffRule->sniffOverrideDest =
+          (dataStore->routing->sniffing_mode == SniffingMode::FOR_DESTINATION);
       sniffRule->inbound = {"mixed-in", "tun-in"};
       routeChain->Rules.prepend(sniffRule);
     }
@@ -1523,25 +1602,7 @@ skip_multiple_jobs:
     // tun process routing
     if (dataStore->spmode_vpn && !status->forTest) {
       auto split = dataStore->routing->tun_split;
-      if (split->proxy.size() > 0) {
-        routeRules +=
-            QJsonObject({{"action", "route"},
-                         {"outbound", "proxy"},
-                         {"process_path", QListStr2QJsonArray(split->proxy)}});
-      }
-
-      if (split->direct.size() > 0) {
-        routeRules +=
-            QJsonObject({{"action", "route"},
-                         {"outbound", "direct"},
-                         {"process_path", QListStr2QJsonArray(split->direct)}});
-      }
-
-      if (split->block.size() > 0) {
-        routeRules +=
-            QJsonObject({{"action", "reject"},
-                         {"process_path", QListStr2QJsonArray(split->block)}});
-      }
+      InsertTunSplitRules(routeRules, split->proxy, split->direct, split->block);
     }
 
     routeObj["rules"] = routeRules;
@@ -1678,6 +1739,19 @@ skip_multiple_jobs:
     });
   }
 
+  if (needDirectDnsRules && !blockAll) {
+    QJsonObject directDnsRule = {
+        {"rule_set", directRuleSets},      {"domain", directDomains},
+        {"domain_suffix", directSuffixes}, {"domain_keyword", directKeywords},
+        {"domain_regex", directRegexes},   {"action", "route"},
+        {"server", "dns-direct"},
+    };
+    if (!dataStore->routing->direct_dns_strategy.isEmpty()) {
+      directDnsRule["strategy"] = dataStore->routing->direct_dns_strategy;
+    }
+    dnsRules += directDnsRule;
+  }
+
   // Fakedns
   if (dataStore->fake_dns && !blockAll) {
     dnsServers += QJsonObject{
@@ -1692,15 +1766,6 @@ skip_multiple_jobs:
     dns["independent_cache"] = true;
   }
 
-  if (needDirectDnsRules && !blockAll) {
-    dnsRules += QJsonObject{
-        {"rule_set", directRuleSets},      {"domain", directDomains},
-        {"domain_suffix", directSuffixes}, {"domain_keyword", directKeywords},
-        {"domain_regex", directRegexes},   {"action", "route"},
-        {"server", "dns-direct"},
-    };
-  }
-
   // Underlying DNS
   auto dnsLocalAddress = dataStore->core_box_underlying_dns.isEmpty()
                              ? "local"
@@ -1712,8 +1777,15 @@ skip_multiple_jobs:
   dns["servers"] = dnsServers;
   dns["rules"] = dnsRules;
 
-  if (!dataStore->routing->dns_final_out_direct) {
+  if (dataStore->routing->dns_final_out_direct) {
+    if (!dataStore->routing->direct_dns_strategy.isEmpty()) {
+      dns["strategy"] = dataStore->routing->direct_dns_strategy;
+    }
+  } else {
     dns["final"] = "dns-remote";
+    if (!dataStore->routing->remote_dns_strategy.isEmpty()) {
+      dns["strategy"] = dataStore->routing->remote_dns_strategy;
+    }
   }
 
   if (dataStore->routing->use_dns_object) {

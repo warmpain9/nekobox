@@ -184,9 +184,9 @@ DialogAppSettings::DialogAppSettings(QWidget *parent)
   ui->proxy_tun_apps->setModel(proxy_list);
   ui->proxy_tun_apps->setSelectionMode(QAbstractItemView::ExtendedSelection);
   ui->direct_tun_apps->setModel(direct_list);
-  ui->proxy_tun_apps->setSelectionMode(QAbstractItemView::ExtendedSelection);
+  ui->direct_tun_apps->setSelectionMode(QAbstractItemView::ExtendedSelection);
   ui->block_tun_apps->setModel(block_list);
-  ui->proxy_tun_apps->setSelectionMode(QAbstractItemView::ExtendedSelection);
+  ui->block_tun_apps->setSelectionMode(QAbstractItemView::ExtendedSelection);
 };
 
 DialogAppSettings::~DialogAppSettings() {

@@ -78,11 +78,12 @@ func SetRulesetCachedir(v string) bool {
 }
 
 func BoxCreateHttpClient(instance *boxbox.Box) *http.Client {
-	if instance == nil {
-		return &http.Client{}
+	if instance == nil || instance.Outbound() == nil || instance.Outbound().Default() == nil {
+		return &http.Client{Timeout: 30 * time.Second}
 	}
-	outbound := BoxInstance.Outbound().Default()
+	outbound := instance.Outbound().Default()
 	client := &http.Client{
+		Timeout: 30 * time.Second,
 		Transport: &http.Transport{
 			DialContext: func(ctx context.Context, network string, addr string) (net.Conn, error) {
 				return outbound.DialContext(ctx, "tcp", metadata.ParseSocksaddr(addr))
@@ -93,32 +94,12 @@ func BoxCreateHttpClient(instance *boxbox.Box) *http.Client {
 }
 
 func DownloadFile(originalURL, targetPath string, use_default_outbound bool) error {
-	// Create all necessary directories for the target path
-	dir := filepath.Dir(targetPath)
-	err := os.MkdirAll(dir, 0755)
-	// Open the file for writing
-	outFile, err := os.Create(targetPath)
-	if err != nil {
-		return fmt.Errorf("failed to create file: %v", err)
-	}
-	defer outFile.Close()
-	// Download the file
 	var client *http.Client
-
-	if use_default_outbound {
-		goto def_cli
+	if use_default_outbound && BoxInstance != nil {
+		client = BoxCreateHttpClient(BoxInstance)
 	} else {
-		if BoxInstance == nil {
-			goto def_cli
-		} else {
-			client = BoxCreateHttpClient(BoxInstance)
-			goto skip_def_cli
-		}
+		client = &http.Client{Timeout: 30 * time.Second}
 	}
-def_cli:
-
-	client = &http.Client{}
-skip_def_cli:
 
 	parsedURL, err := url.Parse(originalURL)
 	if err != nil {
@@ -153,10 +134,37 @@ skip_def_cli:
 		return fmt.Errorf("failed to download file: %v", err)
 	}
 	defer resp.Body.Close()
-	// Copy the downloaded content to the file
-	_, err = io.Copy(outFile, resp.Body)
+
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return fmt.Errorf("unexpected HTTP status %d for %s", resp.StatusCode, cleanedURL)
+	}
+
+	dir := filepath.Dir(targetPath)
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return fmt.Errorf("failed to create directory: %v", err)
+	}
+
+	tmpPath := targetPath + ".tmp"
+	outFile, err := os.Create(tmpPath)
 	if err != nil {
-		return fmt.Errorf("failed to save file: %v", err)
+		return fmt.Errorf("failed to create file: %v", err)
+	}
+
+	_, copyErr := io.Copy(outFile, resp.Body)
+	closeErr := outFile.Close()
+	if copyErr != nil {
+		os.Remove(tmpPath)
+		return fmt.Errorf("failed to save file: %v", copyErr)
+	}
+	if closeErr != nil {
+		os.Remove(tmpPath)
+		return fmt.Errorf("failed to close file: %v", closeErr)
+	}
+
+	_ = os.Remove(targetPath)
+	if err := os.Rename(tmpPath, targetPath); err != nil {
+		os.Remove(tmpPath)
+		return fmt.Errorf("failed to move downloaded file: %v", err)
 	}
 	return nil
 }
@@ -178,13 +186,15 @@ func urlToPath(url string) string {
 }
 
 func fileExists(path string) bool {
-	_, err := os.Stat(path)
-	return !os.IsNotExist(err)
+	info, err := os.Stat(path)
+	return err == nil && !info.IsDir() && info.Size() > 0
 }
 
 func CacheHttpBool(url string, use_default_outbound bool, s *bool) string {
 	if url == "" {
-		*s = false
+		if s != nil {
+			*s = false
+		}
 		return ""
 	}
 	path := urlToPath(url)
@@ -197,7 +207,11 @@ func CacheHttpBool(url string, use_default_outbound bool, s *bool) string {
 		}())
 		err := DownloadFile(url, path, use_default_outbound)
 		if err != nil {
-			log.Fatalf("Error while downloading: %s", err.Error())
+			log.Printf("Error while downloading %s: %s", url, err.Error())
+			if s != nil {
+				*s = false
+			}
+			return ""
 		}
 		if s != nil {
 			*s = true
@@ -243,7 +257,12 @@ func ModifyRulesets(opt *option.Options) {
 		for u, i := range opt.Route.RuleSet {
 			if i.Type == C.RuleSetTypeRemote {
 				url := i.RemoteOptions.URL
-				opt.Route.RuleSet[u] = cacheRuleSet(url, i.Format, i.Tag)
+				cached := cacheRuleSet(url, i.Format, i.Tag)
+				if cached.LocalOptions.Path != "" {
+					opt.Route.RuleSet[u] = cached
+				} else {
+					log.Printf("Warning: keeping remote ruleset %s (%s) after cache download failure", i.Tag, url)
+				}
 			}
 		}
 	}
