@@ -60,7 +60,7 @@ then
 
 if [[ ! -f "libcronet-linux-${ARCH}.so" ]]
 then
-wget -O "libcronet-linux-${ARCH}.so" "https://github.com/SagerNet/cronet-go/releases/download/$(wget -q -O - https://api.github.com/repos/SagerNet/cronet-go/releases/latest | jq -r .tag_name)/libcronet-linux-${ARCH}.so"
+wget -O "libcronet-linux-${ARCH}.so" "https://github.com/SagerNet/cronet-go/releases/latest/download/libcronet-linux-${ARCH}.so"
 fi
 cp "libcronet-linux-${ARCH}.so"  "$DEST/libcronet.so"
 
@@ -92,19 +92,25 @@ fi
 [[ -f appimagetool-${ARCH1}.AppImage ]]         || wget -O appimagetool-$ARCH1.AppImage             https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-${ARCH1}.AppImage
 chmod +x *.AppImage ||:
 
+QMAKE_CMD="${QMAKE:-$(command -v qmake6 || command -v qmake || true)}"
+if [[ -n "$QMAKE_CMD" ]]; then
+  export QMAKE="$QMAKE_CMD"
+fi
+export ARCH="${ARCH1}"
+export APPIMAGE_EXTRACT_AND_RUN=1
 export EXTRA_QT_PLUGINS="iconengines;wayland-shell-integration;wayland-decoration-client;"
-export QT_PLUGIN_PATH="${QT_PLUGIN_PATH:-$(qmake -query QT_INSTALL_PLUGINS)/platforms}"
+PLATFORMS_DIR="${QT_PLUGIN_PATH:-$("$QMAKE_CMD" -query QT_INSTALL_PLUGINS)/platforms}"
 
-qmake -query QT_INSTALL_PLUGINS
-ls $QT_PLUGIN_PATH
+"$QMAKE_CMD" -query QT_INSTALL_PLUGINS
+ls "$PLATFORMS_DIR"
 echo "extra platform plugins"
-for i in `ls $QT_PLUGIN_PATH`
+for i in $(ls "$PLATFORMS_DIR")
 do
 if [[ $i == *.so ]]; then
 EXTRA_PLATFORM_PLUGINS="${EXTRA_PLATFORM_PLUGINS}$i;"
 fi
 done
-echo $EXTRA_PLATFORM_PLUGINS
+echo "$EXTRA_PLATFORM_PLUGINS"
 
 export EXTRA_PLATFORM_PLUGINS
 
@@ -185,12 +191,12 @@ shift
 
 APPIMAGE="${2}"
 B=1
-OLD=${APPIMAGE}.old.${OLD}.AppImage
+OLD=${APPIMAGE}.old.${B}.AppImage
 
 while [[ -e "${OLD}" ]];
 do
   B=$((B + 1))
-  OLD=${APPIMAGE}.old.${OLD}.AppImage
+  OLD=${APPIMAGE}.old.${B}.AppImage
 done
 
 mv "${APPIMAGE}" "${OLD}"

@@ -78,7 +78,7 @@ then
 
 if [[ ! -f "libcronet-windows-${NAIVE}.dll" ]]
 then
-curl -L -o "libcronet-windows-${NAIVE}.dll" "https://github.com/SagerNet/cronet-go/releases/download/$(curl -s -L https://api.github.com/repos/SagerNet/cronet-go/releases/latest | jq -r .tag_name)/libcronet-windows-${NAIVE}.dll"
+curl -fLso "libcronet-windows-${NAIVE}.dll" "https://github.com/SagerNet/cronet-go/releases/latest/download/libcronet-windows-${NAIVE}.dll"
 fi
 cp "libcronet-windows-${NAIVE}.dll"  "$DEST/libcronet.dll"
 

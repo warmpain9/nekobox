@@ -1,0 +1,425 @@
+name: Build & Release Multi-OS (stable-5.11.28.3)
+
+on:
+  push:
+    branches:
+      - stable-5.11.28.3
+  workflow_dispatch:
+    inputs:
+      release_version:
+        description: "Optional release version (e.g. 5.11.28.9) to publish a GitHub Release"
+        required: false
+        type: string
+      build_windows_x64:
+        description: "Build Windows x64"
+        type: boolean
+        default: true
+        required: false
+      build_windows_arm64:
+        description: "Build Windows ARM64"
+        type: boolean
+        default: true
+        required: false
+      build_linux_x64:
+        description: "Build Linux x64"
+        type: boolean
+        default: true
+        required: false
+      build_linux_arm64:
+        description: "Build Linux ARM64"
+        type: boolean
+        default: true
+        required: false
+
+concurrency:
+  group: build-release-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  build-go-windows:
+    name: Build Go core (Windows ${{ matrix.goarch }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - goarch: amd64
+            enabled: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.build_windows_x64 == 'true' }}
+          - goarch: arm64
+            enabled: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.build_windows_arm64 == 'true' }}
+    if: matrix.enabled
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          submodules: "true"
+
+      - name: Cache Go build
+        id: cache-common
+        uses: actions/cache@v4
+        with:
+          path: ./deployment
+          key: CommonCache-windows-${{ matrix.goarch }}-${{ hashFiles('script/build_go.sh', 'core/CMakeLists.txt', 'core/server/**', 'core/updater/**') }}-1.26.4
+
+      - name: Setup Go
+        if: steps.cache-common.outputs.cache-hit != 'true'
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.4"
+          cache-dependency-path: core/server/go.sum
+
+      - name: Install thrift-compiler
+        if: steps.cache-common.outputs.cache-hit != 'true'
+        uses: awalsh128/cache-apt-pkgs-action@latest
+        with:
+          packages: thrift-compiler
+          version: 1.0
+
+      - name: Build Go core (Windows ${{ matrix.goarch }})
+        if: steps.cache-common.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          export SKIP_UPDATER=OFF
+          GO_MOD_TIDY=ON GOOS=windows GOARCH=${{ matrix.goarch }} ./script/build_go.sh
+
+      - name: Package Go artifacts
+        shell: bash
+        run: tar czvf artifacts.tgz ./deployment
+
+      - name: Upload Go artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: nekobox-${{ github.sha }}-Common-windows-${{ matrix.goarch }}
+          path: artifacts.tgz
+
+  build-windows:
+    name: Build Windows ${{ matrix.name }}
+    needs:
+      - build-go-windows
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: x64
+            runner: windows-2022
+            target: x86_64
+            goarch: amd64
+            triplet: x64-windows
+            skip_nsis: "false"
+            artifact_name: release-assets-windows-x64
+            enabled: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.build_windows_x64 == 'true' }}
+          - name: arm64
+            runner: windows-11-arm
+            target: arm64
+            goarch: arm64
+            triplet: arm64-windows
+            skip_nsis: "true"
+            artifact_name: release-assets-windows-arm64
+            enabled: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.build_windows_arm64 == 'true' }}
+    if: matrix.enabled
+    env:
+      ACTIONS_ALLOW_UNSECURE_COMMANDS: true
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          submodules: "true"
+
+      - name: Resolve version
+        shell: bash
+        run: |
+          VER="${{ github.event.inputs.release_version }}"
+          VER="${VER//[[:space:]]/}"
+          if [[ -z "$VER" && -f "RELEASE_VERSION" ]]; then
+            VER="$(tr -d '[:space:]' < RELEASE_VERSION)"
+          fi
+          if [[ -z "$VER" ]]; then
+            VER="5.11.28.9-fork.${GITHUB_RUN_NUMBER}"
+          fi
+          echo "INPUT_VERSION=${VER#v}" >> "$GITHUB_ENV"
+
+      - name: Setup Ninja
+        uses: qr243vbi/setup-ninja@master
+
+      - name: Ensure NSIS
+        if: matrix.skip_nsis != 'true'
+        shell: bash
+        run: |
+          if [[ -x "/c/Program Files (x86)/NSIS/makensis.exe" ]]; then
+            echo "C:\Program Files (x86)\NSIS" >> "$GITHUB_PATH"
+          elif ! command -v makensis.exe >/dev/null 2>&1; then
+            choco install nsis -y --no-progress
+            if [[ -x "/c/Program Files (x86)/NSIS/makensis.exe" ]]; then
+              echo "C:\Program Files (x86)\NSIS" >> "$GITHUB_PATH"
+            fi
+          fi
+
+      - name: Setup MSVC
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.target }}
+
+      - name: vcpkg build
+        uses: qr243vbi/vcpkg-action@master
+        with:
+          pkgs: thrift boost-filesystem boost-dll boost-headers boost-bimap cpr leveldb yaml-cpp quickjs-ng
+          triplet: ${{ matrix.triplet }}
+          vcpkg-subdir: ..\..\src
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Download Go artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: nekobox-${{ github.sha }}-Common-windows-${{ matrix.goarch }}
+          path: download-artifact/Common-windows-${{ matrix.goarch }}
+
+      - name: Download srslist.json
+        shell: bash
+        run: |
+          curl -fLso "srslist.json" "https://github.com/qr243vbi/ruleset/raw/refs/heads/rule-set/srslist.json"
+          mkdir -p build
+
+      - name: Cache Qt 6.10.0 x86_64
+        if: matrix.target == 'x86_64'
+        id: cache-qt
+        uses: actions/cache@v4
+        with:
+          path: Qt_6.10.0_x86_64
+          key: Qt6-6.10.0_x86_64-v1
+
+      - name: Install Qt 6.10.0 x86_64
+        if: matrix.target == 'x86_64'
+        shell: bash
+        run: |
+          if [[ "${{ steps.cache-qt.outputs.cache-hit }}" != "true" ]]; then
+            curl -fLso qt.zip "https://github.com/qr243vbi/qt6windows7/releases/download/v6.10.0_x86_64/Qt_6.10.0_x86_64.zip"
+            mkdir -p Qt_6.10.0_x86_64
+            7z x -y qt.zip -oQt_6.10.0_x86_64
+            rm -f qt.zip
+          fi
+          echo "QT6_DIR=${{ github.workspace }}\Qt_6.10.0_x86_64" >> "$GITHUB_ENV"
+          echo "CMAKE_PREFIX_PATH=${{ github.workspace }}\Qt_6.10.0_x86_64" >> "$GITHUB_ENV"
+          echo "${{ github.workspace }}\Qt_6.10.0_x86_64\bin" >> "$GITHUB_PATH"
+
+      - name: Install Qt 6.10.3 ARM64
+        if: matrix.target == 'arm64'
+        uses: jurplel/install-qt-action@v4.3.1
+        with:
+          version: "6.10.3"
+          setup-python: true
+          cache: true
+          cache-key-prefix: QtCache-windows-arm64
+
+      - name: Windows - Configure, Build and Package
+        shell: bash
+        run: |
+          export INPUT_VERSION="${INPUT_VERSION#v}"
+          export PATH="$(realpath "$(cygpath -u '${{ github.workspace }}/../../src/installed/${{ matrix.triplet }}/tools/Qt6/bin')" 2>/dev/null || true):$PATH"
+          export PATH="$(realpath "$(cygpath -u '${{ github.workspace }}/../../src/installed/${{ matrix.triplet }}/bin')" 2>/dev/null || true):$PATH"
+          if [[ -n "${Qt6_DIR:-}" ]]; then
+            QT_U="$(cygpath -u "${Qt6_DIR}")"
+            export PATH="${QT_U}/bin:$PATH"
+            export CMAKE_PREFIX_PATH="${Qt6_DIR}${CMAKE_PREFIX_PATH:+;$CMAKE_PREFIX_PATH}"
+          fi
+          if ! command -v windeployqt >/dev/null 2>&1; then
+            export WINDEPLOYQT="$(find "$(cygpath -u '${{ github.workspace }}/../../src/installed/')" -iname "windeployqt.exe" | head -n 1)"
+            windeployqt() { "$WINDEPLOYQT" "${@}" ; }
+          fi
+          TOOLCHAIN=$(realpath '${{ github.workspace }}/../../src/scripts/buildsystems/vcpkg.cmake')
+          TOOLCHAIN="$(cygpath -w "${TOOLCHAIN}")"
+          cmake -GNinja -DCMAKE_TOOLCHAIN_FILE="${TOOLCHAIN}" "-DVCPKG_TARGET_TRIPLET=${{ matrix.triplet }}" -DVCPKG_MANIFEST_MODE=OFF -DSKIP_UPDATER=OFF -DCMAKE_BUILD_TYPE=Release "-DNKR_DEFAULT_VERSION=${INPUT_VERSION}" -DBUILD_GO_PARTS=OFF -S . -B build
+          cmake --build build --config Release
+          export SKIP_NSIS="${{ matrix.skip_nsis }}"
+          source ./script/deploy_windows.sh "${{ matrix.target }}"
+
+      - name: Upload Windows ${{ matrix.name }} binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact_name }}
+          path: |
+            deployment/*.zip
+            deployment/*-installer.exe
+
+  build-linux:
+    name: Build Linux ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: x64
+            runner: ubuntu-24.04
+            goarch: amd64
+            uname: x86_64
+            arch1: x86_64
+            artifact_name: release-assets-linux-x64
+            enabled: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.build_linux_x64 == 'true' }}
+          - name: arm64
+            runner: ubuntu-24.04-arm
+            goarch: arm64
+            uname: aarch64
+            arch1: aarch64
+            artifact_name: release-assets-linux-arm64
+            enabled: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.build_linux_arm64 == 'true' }}
+    if: matrix.enabled
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          submodules: "true"
+
+      - name: Resolve version
+        shell: bash
+        run: |
+          VER="${{ github.event.inputs.release_version }}"
+          VER="${VER//[[:space:]]/}"
+          if [[ -z "$VER" && -f "RELEASE_VERSION" ]]; then
+            VER="$(tr -d '[:space:]' < RELEASE_VERSION)"
+          fi
+          if [[ -z "$VER" ]]; then
+            VER="5.11.28.9-fork.${GITHUB_RUN_NUMBER}"
+          fi
+          echo "INPUT_VERSION=${VER#v}" >> "$GITHUB_ENV"
+
+      - name: Install Linux dependencies
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake ninja-build ccache pkg-config patchelf file wget curl jq squashfs-tools \
+            thrift-compiler libthrift-dev \
+            qt6-base-dev qt6-base-private-dev qt6-tools-dev qt6-tools-dev-tools qt6-l10n-tools libqt6svg6-dev qt6-wayland \
+            libboost-filesystem-dev libssl-dev libacl1-dev libcurl4-openssl-dev libleveldb-dev libyaml-cpp-dev \
+            libx11-dev libxkbcommon-dev libgl1-mesa-dev
+
+      - name: Cache Go build
+        id: cache-go
+        uses: actions/cache@v4
+        with:
+          path: ./go-cache/linux-${{ matrix.goarch }}
+          key: CommonCache-linux-${{ matrix.goarch }}-${{ hashFiles('script/build_go.sh', 'core/CMakeLists.txt', 'core/server/**', 'core/updater/**') }}-1.26.4
+
+      - name: Setup Go
+        if: steps.cache-go.outputs.cache-hit != 'true'
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.4"
+          cache-dependency-path: core/server/go.sum
+
+      - name: Build Go core (Linux ${{ matrix.goarch }})
+        if: steps.cache-go.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          export SKIP_UPDATER=OFF
+          GO_MOD_TIDY=ON GOOS=linux GOARCH=${{ matrix.goarch }} ./script/build_go.sh
+          mkdir -p "go-cache/linux-${{ matrix.goarch }}"
+          cp -a "deployment/linux-${{ matrix.goarch }}/." "go-cache/linux-${{ matrix.goarch }}/"
+
+      - name: Restore Go core
+        if: steps.cache-go.outputs.cache-hit == 'true'
+        shell: bash
+        run: |
+          mkdir -p "deployment/linux-${{ matrix.goarch }}"
+          cp -a "go-cache/linux-${{ matrix.goarch }}/." "deployment/linux-${{ matrix.goarch }}/"
+
+      - name: Cache ccache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ccache
+          key: ccache-linux-${{ matrix.goarch }}-${{ github.sha }}
+          restore-keys: |
+            ccache-linux-${{ matrix.goarch }}-
+
+      - name: Cache AppImage tools
+        uses: actions/cache@v4
+        with:
+          path: |
+            linuxdeploy-${{ matrix.arch1 }}.AppImage
+            linuxdeploy-plugin-qt-${{ matrix.arch1 }}.AppImage
+            appimagetool-${{ matrix.arch1 }}.AppImage
+            runtime-${{ matrix.arch1 }}
+          key: appimage-tools-${{ matrix.arch1 }}-v1
+
+      - name: Download srslist.json
+        shell: bash
+        run: |
+          curl -fLso "srslist.json" "https://github.com/qr243vbi/ruleset/raw/refs/heads/rule-set/srslist.json"
+
+      - name: Linux - Configure, Build and Package
+        shell: bash
+        run: |
+          export INPUT_VERSION="${INPUT_VERSION#v}"
+          cmake -S . -B build -GNinja -DCMAKE_BUILD_TYPE=Release -DBUILD_GO_PARTS=OFF -DSKIP_UPDATER=OFF "-DNKR_DEFAULT_VERSION=${INPUT_VERSION}"
+          cmake --build build -j "$(nproc)"
+          UNAME="${{ matrix.uname }}" bash ./script/deploy_linux64.sh
+
+      - name: Upload Linux ${{ matrix.name }} binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact_name }}
+          path: |
+            deployment/*.tar.gz
+            deployment/*.AppImage
+
+  publish-release:
+    name: Publish GitHub Release
+    runs-on: ubuntu-latest
+    if: always() && (needs.build-windows.result == 'success' || needs.build-windows.result == 'skipped') && (needs.build-linux.result == 'success' || needs.build-linux.result == 'skipped') && (needs.build-windows.result == 'success' || needs.build-linux.result == 'success')
+    needs:
+      - build-windows
+      - build-linux
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          submodules: "false"
+
+      - name: Resolve version
+        shell: bash
+        run: |
+          SHOULD_RELEASE="false"
+          VER="${{ github.event.inputs.release_version }}"
+          VER="${VER//[[:space:]]/}"
+          if [[ -n "$VER" ]]; then
+            SHOULD_RELEASE="true"
+          elif [[ -f "RELEASE_VERSION" ]]; then
+            VER="$(tr -d '[:space:]' < RELEASE_VERSION)"
+            if [[ -n "$VER" ]]; then
+              SHOULD_RELEASE="true"
+            fi
+          fi
+          if [[ -z "$VER" ]]; then
+            VER="5.11.28.9-fork.${GITHUB_RUN_NUMBER}"
+          fi
+          echo "INPUT_VERSION=${VER#v}" >> "$GITHUB_ENV"
+          echo "SHOULD_RELEASE=${SHOULD_RELEASE}" >> "$GITHUB_ENV"
+
+      - name: Download release assets
+        if: env.SHOULD_RELEASE == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          pattern: release-assets-*
+          merge-multiple: true
+          path: release-assets
+
+      - name: Publish GitHub Release
+        if: env.SHOULD_RELEASE == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="v${INPUT_VERSION#v}"
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            if [ -f "changelogs/${TAG#v}.txt" ]; then
+              gh release create "$TAG" release-assets/* --target "${GITHUB_SHA}" --title "$TAG" --notes-file "changelogs/${TAG#v}.txt"
+            else
+              gh release create "$TAG" release-assets/* --target "${GITHUB_SHA}" --title "$TAG" --notes "NekoBox Multi-OS ($TAG)"
+            fi
+          else
+            gh release upload "$TAG" release-assets/* --clobber
+          fi
