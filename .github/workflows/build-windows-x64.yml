@@ -1,0 +1,140 @@
+name: Build Windows x64 (stable-5.11.28.3)
+
+on:
+  push:
+    branches:
+      - stable-5.11.28.3
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  build-go:
+    runs-on: ubuntu-latest
+    env:
+      INPUT_VERSION: 5.11.28.3-fork.${{ github.run_number }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          submodules: "true"
+
+      - name: Cache Go build
+        id: cache-common
+        uses: actions/cache@v4
+        with:
+          path: ./deployment
+          key: CommonCache-windows-amd64-${{ hashFiles('script/build_go.sh', 'core/CMakeLists.txt', 'core/server/**') }}-1.25.9
+
+      - name: Setup Go
+        if: steps.cache-common.outputs.cache-hit != 'true'
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.25.9"
+          cache-dependency-path: core/server/go.sum
+
+      - name: Install thrift-compiler
+        if: steps.cache-common.outputs.cache-hit != 'true'
+        uses: awalsh128/cache-apt-pkgs-action@latest
+        with:
+          packages: thrift-compiler
+          version: 1.0
+
+      - name: Build Go core (Windows amd64)
+        if: steps.cache-common.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          export SKIP_UPDATER=OFF
+          GO_MOD_TIDY=ON GOOS=windows GOARCH=amd64 ./script/build_go.sh
+
+      - name: Package Go artifacts
+        shell: bash
+        run: tar czvf artifacts.tgz ./deployment
+
+      - name: Upload Go artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: nekobox-${{ github.sha }}-Common-windows-amd64
+          path: artifacts.tgz
+
+  build-cpp:
+    name: Build Windows x64 binaries
+    needs:
+      - build-go
+    runs-on: windows-2022
+    env:
+      ACTIONS_ALLOW_UNSECURE_COMMANDS: true
+      INPUT_VERSION: 5.11.28.3-fork.${{ github.run_number }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          submodules: "true"
+
+      - name: Setup Ninja
+        uses: qr243vbi/setup-ninja@master
+
+      - name: Install NSIS
+        uses: negrutiu/nsis-install@v2
+        with:
+          arch: x86_64
+
+      - name: Setup MSVC
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86_64
+
+      - name: vcpkg build
+        uses: qr243vbi/vcpkg-action@master
+        with:
+          pkgs: thrift boost-filesystem boost-dll boost-headers boost-bimap cpr leveldb yaml-cpp quickjs-ng
+          triplet: x64-windows
+          vcpkg-subdir: ..\..\src
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Download Go artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: download-artifact
+
+      - name: Download srslist.json
+        shell: bash
+        run: |
+          curl -fLso "srslist.json" "https://github.com/qr243vbi/ruleset/raw/refs/heads/rule-set/srslist.json"
+          mkdir -p build
+
+      - name: Install Zip, Curl, Jq
+        uses: ConorMacBride/install-package@v1
+        with:
+          choco: zip curl jq
+
+      - name: Install Customized Qt
+        uses: qr243vbi/qt6windows7@main
+        with:
+          version: 6.10.0_x86_64
+
+      - name: Windows - Generate MakeFile and Build
+        shell: bash
+        run: |
+          export PATH="$(realpath "$(cygpath -u '${{ github.workspace }}/../../src/installed/x64-windows/tools/Qt6/bin')"):$PATH"
+          export PATH="$(realpath "$(cygpath -u '${{ github.workspace }}/../../src/installed/x64-windows/bin')"):$PATH"
+          if ! command -v windeployqt
+          then
+            export WINDEPLOYQT="$(find "$(cygpath -u '${{ github.workspace }}/../../src/installed/')" -iname "windeployqt.exe")"
+            windeployqt() { "$WINDEPLOYQT" "${@}" ; }
+          fi
+          TOOLCHAIN=$(realpath '${{ github.workspace }}/../../src/scripts/buildsystems/vcpkg.cmake')
+          TOOLCHAIN="$(cygpath -w "${TOOLCHAIN}")"
+          cmake -DBUILD_GO_PARTS=ON -GNinja -DCMAKE_TOOLCHAIN_FILE="${TOOLCHAIN}" '-DVCPKG_TARGET_TRIPLET=x64-windows' -DVCPKG_MANIFEST_MODE=OFF -DSKIP_UPDATER=OFF -DCMAKE_BUILD_TYPE=Release "-DNKR_DEFAULT_VERSION=${INPUT_VERSION}" "-DBUILD_GO_PARTS=OFF" -S . -B build
+          cmake --build build --config Release --verbose
+          source ./script/deploy_windows.sh "x86_64"
+
+      - name: Upload Windows x64 binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: nekobox-windows64-${{ github.run_number }}
+          path: |
+            deployment/*.zip
+            deployment/*-installer.exe
