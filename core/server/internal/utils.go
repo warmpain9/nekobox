@@ -68,7 +68,11 @@ func SetSystemProxy(ctx context.Context, serverAddr string, serverPort uint16, s
 	SystemProxyPort = serverPort
 	SystemProxySupportSOCKS = supportSOCKS
 	addr := metadata.ParseSocksaddrHostPort(serverAddr, serverPort)
-	SystemProxyController, _ = settings.NewSystemProxy(ctx, addr, supportSOCKS)
+	var err error
+	SystemProxyController, err = settings.NewSystemProxy(ctx, addr, supportSOCKS, nil)
+	if err != nil {
+		return err
+	}
 	return SystemProxyController.Enable()
 }
 
@@ -227,12 +231,12 @@ func CacheHttp(url string, use_default_outbound bool) string {
 	return CacheHttpBool(url, use_default_outbound, nil)
 }
 
-func cacheRuleSet(url string, format string, tag string) option.RuleSet {
+func cacheRuleSet(orig option.RuleSet) option.RuleSet {
 	var ruleset option.RuleSet
-	ruleset.Tag = tag
+	ruleset.Tag = orig.Tag
 	ruleset.Type = C.RuleSetTypeLocal
-	ruleset.Format = format
-	ruleset.LocalOptions.Path = CacheHttp(url, false)
+	ruleset.Format = orig.Format
+	ruleset.LocalOptions.Path = CacheHttp(orig.RemoteOptions.URL, false)
 	return ruleset
 }
 
@@ -256,12 +260,11 @@ func ModifyRulesets(opt *option.Options) {
 	if opt.Route != nil {
 		for u, i := range opt.Route.RuleSet {
 			if i.Type == C.RuleSetTypeRemote {
-				url := i.RemoteOptions.URL
-				cached := cacheRuleSet(url, i.Format, i.Tag)
+				cached := cacheRuleSet(i)
 				if cached.LocalOptions.Path != "" {
 					opt.Route.RuleSet[u] = cached
 				} else {
-					log.Printf("Warning: keeping remote ruleset %s (%s) after cache download failure", i.Tag, url)
+					log.Printf("Warning: keeping remote ruleset %v (%s) after cache download failure", i.Tag, i.RemoteOptions.URL)
 				}
 			}
 		}
