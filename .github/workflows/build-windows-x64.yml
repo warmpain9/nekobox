@@ -129,6 +129,7 @@ jobs:
             rm -f qt.zip
           fi
           echo "QT6_DIR=${{ github.workspace }}\Qt_6.10.0_x86_64" >> "$GITHUB_ENV"
+          echo "CMAKE_PREFIX_PATH=${{ github.workspace }}\Qt_6.10.0_x86_64" >> "$GITHUB_ENV"
           echo "${{ github.workspace }}\Qt_6.10.0_x86_64\bin" >> "$GITHUB_PATH"
 
       - name: Windows - Generate MakeFile and Build

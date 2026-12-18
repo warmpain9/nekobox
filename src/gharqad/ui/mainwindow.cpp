@@ -1,5 +1,6 @@
 
 
+#include <nekobox/api/RPC.h>
 #include <nekobox/dataStore/Database.hpp>
 #include <nekobox/dataStore/RouteEntity.h>
 #include <nekobox/ui/group/GroupSort.hpp>
@@ -1350,9 +1351,9 @@ skip_updater_hide:
     CHECK_ACTION_ACCESS_W
     runOnNewThread([this] {
       bool rpcOK = false;
-      if (defaultClient != nullptr) {
-        defaultClient->DisableSystemProxy(&rpcOK);
-        defaultClient->SetSystemDNS(&rpcOK, true);
+      if (API::defaultClient != nullptr) {
+        API::defaultClient->DisableSystemProxy(&rpcOK);
+        API::defaultClient->SetSystemDNS(&rpcOK, true);
       }
       runOnUiThread([this] {
         set_spmode_system_proxy(false, false);

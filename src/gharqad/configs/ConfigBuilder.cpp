@@ -388,6 +388,9 @@ label1:
   return QJsonObject{};
 }
 
+static QJsonArray BuildNekoboxTunRulesForFullConfig(
+    const std::shared_ptr<BuildConfigStatus> &status, QJsonObject &config);
+
 QString getTunAddress() {
   if (Configs::dataStore->tun_address.isEmpty())
     return "172.19.0.1/24";
