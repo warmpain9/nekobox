@@ -488,7 +488,9 @@ int main(int argc, char **argv) {
     qDebug() << "Deeplink received via Thrift";
 #endif
     MainWindow *window = GetMainWindow();
-    window->add_from_deeplink(link);
+    if (window != nullptr) {
+      window->add_from_deeplink(link);
+    }
   });
 
   QObject::connect(handler_pointer, &API::InstanceHandler::wokeUp, qApp, [&] {

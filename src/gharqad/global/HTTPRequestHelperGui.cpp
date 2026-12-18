@@ -20,7 +20,17 @@ QString Configs_network::NetworkRequestHelperGui::DownloadAsset(const QString &u
     QString result;
     QEventLoop loop;
 
-    QString filePath = Configs::GetBasePath() + "/" + fileName;
+    const QString baseDir = QDir(Configs::GetBasePath()).canonicalPath();
+    const QString cleanRel = QDir::cleanPath(fileName);
+    if (cleanRel.isEmpty() || cleanRel == "." || cleanRel.startsWith("..") ||
+        QDir::isAbsolutePath(cleanRel) || baseDir.isEmpty()) {
+        return "Invalid download path.";
+    }
+    QString filePath = QDir(baseDir).filePath(cleanRel);
+    const QString relCheck = QDir(baseDir).relativeFilePath(QFileInfo(filePath).absoluteFilePath());
+    if (relCheck.startsWith("..") || QDir::isAbsolutePath(relCheck)) {
+        return "Download path escapes base directory.";
+    }
 
     QFuture future = QtConcurrent::run([=, &result, &loop]()
     {
@@ -38,6 +48,7 @@ QString Configs_network::NetworkRequestHelperGui::DownloadAsset(const QString &u
             // =========================
             cpr::Session session;
             BuildSession(url, false, session);
+            session.SetVerifySsl(cpr::VerifySsl{true});
 
             qint64 existingSize = QFileInfo(filePath).exists()
                 ? QFileInfo(filePath).size()
@@ -48,7 +59,7 @@ QString Configs_network::NetworkRequestHelperGui::DownloadAsset(const QString &u
             // =========================
             if (existingSize > 0)
             {
-                session.SetHeader({
+                session.UpdateHeader({
                     {"Range", "bytes=" + std::to_string(existingSize) + "-"}
                 });
             }
@@ -132,8 +143,16 @@ QString Configs_network::NetworkRequestHelperGui::DownloadAsset(const QString &u
             // =========================
             // SUCCESS
             // =========================
-            if (!r.error)
+            if (!r.error && r.status_code >= 200 && r.status_code < 300) {
+                if (existingSize > 0 && r.status_code == 200) {
+                    QFile::remove(filePath);
+                    continue;
+                }
                 break;
+            }
+            if (r.status_code >= 400 || r.status_code < 200) {
+                QFile::remove(filePath);
+            }
 
             // backoff
             int delay = std::min(10000, (1 << i) * 1000);
@@ -144,16 +163,20 @@ QString Configs_network::NetworkRequestHelperGui::DownloadAsset(const QString &u
         // RESET UI
         // =========================
         runOnUiThread([=]{
-            mw->setDownloadReport({}, false);
-            mw->UpdateDataView(true);
+            if (mw) {
+                mw->setDownloadReport({}, false);
+                mw->UpdateDataView(true);
+            }
         });
 
         // =========================
         // ERROR HANDLING
         // =========================
-        if (r.error)
+        if (r.error || r.status_code < 200 || r.status_code >= 300)
         {
-            result = QString::fromStdString(r.error.message);
+            result = r.error
+                ? QString::fromStdString(r.error.message)
+                : QString("HTTP %1").arg(r.status_code);
 
             qint64 size = QFileInfo(filePath).exists()
                 ? QFileInfo(filePath).size()
@@ -182,7 +205,17 @@ QString NetworkRequestHelper::DownloadAsset(const QString &url, const QString &f
         cpr::Session session;
         BuildSession(url, false, session);
 
-        QString filePath = Configs::GetBasePath() + "/" + fileName;
+        const QString baseDir = QDir(Configs::GetBasePath()).canonicalPath();
+    const QString cleanRel = QDir::cleanPath(fileName);
+    if (cleanRel.isEmpty() || cleanRel == "." || cleanRel.startsWith("..") ||
+        QDir::isAbsolutePath(cleanRel) || baseDir.isEmpty()) {
+        return "Invalid download path.";
+    }
+    QString filePath = QDir(baseDir).filePath(cleanRel);
+    const QString relCheck = QDir(baseDir).relativeFilePath(QFileInfo(filePath).absoluteFilePath());
+    if (relCheck.startsWith("..") || QDir::isAbsolutePath(relCheck)) {
+        return "Download path escapes base directory.";
+    }
         QDir().mkpath(QFileInfo(filePath).absolutePath());
 
         QFile file(filePath);

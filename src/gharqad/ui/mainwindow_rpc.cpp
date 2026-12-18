@@ -326,6 +326,9 @@ void MainWindow::url_test_current() {
                 MW_show_log(QString("UrlTest error: %1").arg(
                     QString::fromUtf8(results_0.error.c_str())));
             }
+            if (running == nullptr) {
+                return;
+            }
             auto profile = Configs::profileManager->GetProfile(running->id);
             if (profile != nullptr){
                 if (latency <= 0) {
@@ -403,7 +406,6 @@ void MainWindow::speedtest_current_group(const QList<int>& profiles_ids,
         skip_loopback:
         if (!stopSpeedtest.load()){
             if ((index < count)){
-                speedtestRunning.lock();
                 goto loop_back;
             }
         }
@@ -414,7 +416,10 @@ void MainWindow::speedtest_current_group(const QList<int>& profiles_ids,
             // untagged the core would measure route.final, not the profile
             QStringList tags;
             if (running != nullptr) {
-                auto profile = Configs::profileManager->GetProfile(running->id);
+                if (running == nullptr) {
+                return;
+            }
+            auto profile = Configs::profileManager->GetProfile(running->id);
                 if (profile != nullptr && !profile->IsFullConfig()) tags << "proxy";
             }
             runSpeedTest("", true, true, tags, {}, -1,
@@ -444,7 +449,8 @@ void MainWindow::querySpeedtest(QDateTime lastProxyListUpdate, const QMap<QStrin
     {
         return;
     }
-    runOnUiThread([=, this, &lastProxyListUpdate]
+    lastSpeedtestProxyListUpdate = lastProxyListUpdate;
+    runOnUiThread([=, this]
     {
         showSpeedtestData = true;
         currentSptProfileName = profile->name;
@@ -452,7 +458,7 @@ void MainWindow::querySpeedtest(QDateTime lastProxyListUpdate, const QMap<QStrin
         UpdateDataView();
 
         if (result.error.empty() && !result.cancelled && 
-            lastProxyListUpdate.msecsTo(QDateTime::currentDateTime()) >= 500)
+            lastSpeedtestProxyListUpdate.msecsTo(QDateTime::currentDateTime()) >= 500)
         {
             auto dl_speed = QString::fromUtf8(result.dl_speed.c_str());
             auto ul_speed = QString::fromUtf8(result.ul_speed.c_str());
@@ -464,7 +470,7 @@ void MainWindow::querySpeedtest(QDateTime lastProxyListUpdate, const QMap<QStrin
             if (!country.isEmpty()) profile->test_country = CountryNameToCode((country));
             profile->Save();
             refresh_proxy_list(profile->id);
-            lastProxyListUpdate = QDateTime::currentDateTime();
+            lastSpeedtestProxyListUpdate = QDateTime::currentDateTime();
         }
     });
 }
@@ -751,10 +757,10 @@ void MainWindow::profile_start(int _id, bool do_not_test) {
         delete mutex;
         // do start
         MW_show_log(">>>>>>>> " + tr("Starting profile %1").arg(ent->DisplayTypeAndName()));
-        this->ui->start_stop_button->setState(Icon::State::CONNECTING);
+        runOnUiThread([this] { this->ui->start_stop_button->setState(Icon::State::CONNECTING); });
         if (!profile_start_stage2()) {
             MW_show_log("<<<<<<<< " + tr("Failed to start profile %1").arg(ent->DisplayTypeAndName()));
-            this->ui->start_stop_button->setState(Icon::State::IDLE);
+            runOnUiThread([this] { this->ui->start_stop_button->setState(Icon::State::IDLE); });
         }
         mu_starting.unlock();
         if (!do_not_test) {

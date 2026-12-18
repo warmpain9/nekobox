@@ -13,12 +13,11 @@ namespace Configs {
 
 void From_Link::set_boolean(const char *name, bool &value,
                             const QUrlQuery &obj) {
-  auto qval = obj.queryItemValue(name);
-  if (value) {
-    value = !(qval.localeAwareCompare("false"));
-  } else {
-    value = (qval.localeAwareCompare("true"));
+  if (!obj.hasQueryItem(name)) {
+    return;
   }
+  auto qval = obj.queryItemValue(name).trimmed().toLower();
+  value = (qval == "true" || qval == "1");
 }
 
 void From_Link::add_mux_state(AbstractBean *bean, const QUrlQuery &query) {
@@ -42,8 +41,12 @@ void From_Link::add_tls(std::shared_ptr<V2rayStreamSettings> stream,
   if (!sni2.isEmpty())
     stream->sni = sni2;
   stream->alpn = GetQueryValue(query, "alpn");
+  auto insecureVal = query.queryItemValue("insecure").trimmed().toLower();
+  auto allowInsecureVal =
+      query.queryItemValue("allowInsecure").trimmed().toLower();
   stream->allow_insecure =
-      !QStringList{"0", "false"}.contains(query.queryItemValue("insecure"));
+      (insecureVal == "1" || insecureVal == "true" ||
+       allowInsecureVal == "1" || allowInsecureVal == "true");
   auto ech_config = GetQueryValue(query, "ech_config");
   if ((stream->enable_ech = (!ech_config.isEmpty()))) {
     stream->ech_config = ech_config;

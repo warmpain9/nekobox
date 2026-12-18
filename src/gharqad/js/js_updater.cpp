@@ -690,7 +690,8 @@ static bool plain_js_eval(JSContext* ctx, const QString& source, const char* fil
 bool jsInit(
     JSContext* ctx,
     QString* updater_js,
-    JsUpdaterWindow* factory
+    JsUpdaterWindow* factory,
+    bool sandboxed = false
 ) {
     auto rt = JS_GetRuntime(ctx);
     auto opaque = get_runtime_opaque(rt);
@@ -698,16 +699,20 @@ bool jsInit(
     // 1. Fetch the Global Object container
     JSValue global_obj = JS_GetGlobalObject(ctx);
 
-    // 2. Set "window" instance
-    JSValue jsFactory = newJsUpdaterWindow(ctx, factory);
-    JS_SetPropertyStr(ctx, global_obj, "window", jsFactory); // Consumes jsFactory
+    if (!sandboxed) {
+        // 2. Set "window" instance
+        JSValue jsFactory = newJsUpdaterWindow(ctx, factory);
+        JS_SetPropertyStr(ctx, global_obj, "window", jsFactory); // Consumes jsFactory
+    }
 
     // 3. Set Constructors ("HTTPResponse" and "TextWriter")
-    jsFactory = newHTTPRequestClass(ctx);
+    JSValue jsFactory = newHTTPRequestClass(ctx);
     JS_SetPropertyStr(ctx, global_obj, "HTTPResponse", jsFactory); // Consumes jsFactory
 
-    jsFactory = newTextWriter(ctx);
-    JS_SetPropertyStr(ctx, global_obj, "TextWriter", jsFactory); // Consumes jsFactory
+    if (!sandboxed) {
+        jsFactory = newTextWriter(ctx);
+        JS_SetPropertyStr(ctx, global_obj, "TextWriter", jsFactory); // Consumes jsFactory
+    }
 
     // 4. Bind Global Primitive String Properties
     JS_SetPropertyStr(ctx, global_obj, "archive_name", JS_NewString(ctx, "nekobox.zip"));
@@ -736,7 +741,9 @@ bool jsInit(
 
     // 8. Run external maps and settings mapping procedures
     exposeGlobalVariables(ctx);
-    exposeEnvironmentVariables(ctx);
+    if (!sandboxed) {
+        exposeEnvironmentVariables(ctx);
+    }
 
     // 9. Load, execute, and compile the base "updater.js" payload resource asset
     script = [&] { 
@@ -1053,7 +1060,7 @@ std::shared_ptr<const Configs::GroupExtra> jsSubscription(
         goto return_ptr;
     }
 
-    if (jsInit(ctx, &javascript, factory)) {
+    if (jsInit(ctx, &javascript, factory, true)) {
         JSValue val = JS_GetPropertyStr(ctx, global_obj, "subscription");
         if (JS_IsObject(val)){
             if (!JS_IsArray(val)){

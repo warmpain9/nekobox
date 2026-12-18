@@ -37,13 +37,13 @@ public:
 
   void Loop();
 
-  int total_direct_download();
+  qint64 total_direct_download();
 
-  int total_proxy_download();
+  qint64 total_proxy_download();
 
-  int total_direct_upload();
+  qint64 total_direct_upload();
 
-  int total_proxy_upload();
+  qint64 total_proxy_upload();
 
 private:
   std::shared_ptr<TrafficData> proxy;

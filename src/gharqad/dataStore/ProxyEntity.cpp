@@ -217,8 +217,10 @@ qDebug() << "Type Unknown" << make_strong_bean;
     ProxyEntity::~ProxyEntity() {
         this->strong_bean.reset();
         auto weak = this->weak_bean.lock();
-        if (!save_control_no_save() && (weak != nullptr)){
-            SavePrivate();
+        if (weak != nullptr){
+            if (!save_control_no_save()) {
+                SavePrivate();
+            }
             weak->entity = nullptr;
             weak.reset();
         }

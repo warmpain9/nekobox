@@ -195,7 +195,7 @@ namespace Configs {
 
         if (action == "reject")
         {
-            if (!rejectMethod.isEmpty()) obj["reject_method"] = rejectMethod;
+            if (!rejectMethod.isEmpty()) obj["method"] = rejectMethod;
             if (no_drop) obj["no_drop"] = no_drop;
         }
         if (action == "route" || action == "route-options")
@@ -415,14 +415,15 @@ namespace Configs {
     }
 
     void RouteRule::set_field_value(const QString& fieldName, const QStringList& value) {
+        const QString firstVal = value.isEmpty() ? QString() : value[0];
         if (fieldName == "ip_version") {
-            ip_version = value[0];
+            ip_version = firstVal;
         }
         if (fieldName == "network") {
-            network = value[0];
+            network = firstVal;
         }
         if (fieldName == "protocol") {
-            protocol = value[0];
+            protocol = firstVal;
         }
         if (fieldName == "inbound") {
             inbound = filterEmpty(value);
@@ -443,13 +444,13 @@ namespace Configs {
             source_ip_cidr = filterEmpty(value);
         }
         if (fieldName == "source_ip_is_private") {
-            source_ip_is_private = value[0]=="true";
+            source_ip_is_private = firstVal=="true";
         }
         if (fieldName == "ip_cidr") {
             ip_cidr = filterEmpty(value);
         }
         if (fieldName == "ip_is_private") {
-            ip_is_private = value[0]=="true";
+            ip_is_private = firstVal=="true";
         }
         if (fieldName == "source_port") {
             source_port = filterEmpty(value);
@@ -481,39 +482,39 @@ namespace Configs {
             rule_set = filterEmpty(value);
         }
         if (fieldName == "invert") {
-            invert = value[0]=="true";
+            invert = firstVal=="true";
         }
         if (fieldName == "action")
         {
-            action = value[0];
+            action = firstVal;
         }
         if (fieldName == "method")
         {
-            rejectMethod = value[0];
+            rejectMethod = firstVal;
         }
         if (fieldName == "no_drop")
         {
-            no_drop = value[0]=="true";
+            no_drop = firstVal=="true";
         }
         if (fieldName == "override_address")
         {
-            override_address = value[0];
+            override_address = firstVal;
         }
         if (fieldName == "override_port")
         {
-            override_port = value[0];
+            override_port = firstVal;
         }
         if (fieldName == "override_destination")
         {
-            sniffOverrideDest = value[0]=="true";
+            sniffOverrideDest = firstVal=="true";
         }
         if (fieldName == "strategy")
         {
-            strategy = value[0];
+            strategy = firstVal;
         }
         if (fieldName == "outbound")
         {
-            outboundID = value[0].toInt();
+            outboundID = firstVal.toInt();
         }
     }
 
@@ -613,10 +614,10 @@ namespace Configs {
         if (name == "proxy") return -1;
         if (name == "direct") return -2;
         if (name == "block") return -3;
-        for (const auto [key, value1]: (profileManager->groups) ){
-            for (const auto value1 : value1->profiles){
-                auto value = profileManager->GetProfile(value1);
-                if (value != nullptr && value->name == name) return key;
+        for (const auto& [groupId, groupPtr]: (profileManager->groups) ){
+            for (const auto profId : groupPtr->profiles){
+                auto value = profileManager->GetProfile(profId);
+                if (value != nullptr && value->name == name) return value->id;
             }
         }
         return INVALID_ID;

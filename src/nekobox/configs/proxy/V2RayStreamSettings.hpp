@@ -120,6 +120,9 @@ namespace Configs {
             ADD_MAP("tls_record_frag", enable_tls_record_fragment, boolean);
             ADD_MAP("pbk", reality_pbk, string);
             ADD_MAP("sid", reality_sid, string);
+            ADD_MAP("ech_enable", enable_ech, boolean);
+            ADD_MAP("ech_config", ech_config, string);
+            ADD_MAP("ech_qsn", query_server_name, string);
         STOP_MAP
 
         void BuildStreamSettingsSingBox(QJsonObject *outbound);

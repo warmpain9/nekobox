@@ -33,8 +33,8 @@ QString QUICBean::ToShareLink() const {
       query.addQueryItem("insecure", "1");
     add_query_nonempty("peer", query, sni);
     add_query_nonempty("alpn", query, alpn);
-    add_query_int_natural("recv_window", query, (connectionReceiveWindow));
-    add_query_int_natural("recv_window_conn", query, (streamReceiveWindow));
+    add_query_int_natural("recv_window", query, streamReceiveWindow);
+    add_query_int_natural("recv_window_conn", query, connectionReceiveWindow);
     if (!serverPorts.empty()) {
       QStringList portList;
       for (const auto &range : serverPorts) {
@@ -214,10 +214,13 @@ bool QUICBean::TryParseJson(const Configs::Data::Node &obj) {
     uploadMbps = obj["up_mbps"].isDouble() ? obj["up_mbps"].toInt() : 0;
     downloadMbps = obj["down_mbps"].isDouble() ? obj["down_mbps"].toInt() : 0;
     obfsPassword = obj["obfs"].toString();
-    authPayloadType =
-        obj["auth"].isString() ? hysteria_auth_base64 : hysteria_auth_string;
-    auto &obj_auth = obj["auth"];
-    authPayload = obj_auth.toString();
+    if (obj["auth"].isString()) {
+      authPayloadType = hysteria_auth_base64;
+      authPayload = obj["auth"].toString();
+    } else {
+      authPayloadType = hysteria_auth_string;
+      authPayload = obj["auth_str"].toString();
+    }
     disableMtuDiscovery = obj["disable_mtu_discovery"].toBool();
     connectionReceiveWindow = obj["recv_window_conn"].toInt();
     streamReceiveWindow = obj["recv_window"].toInt();
@@ -260,8 +263,10 @@ bool QUICBean::TryParseYaml(const Configs::Data::Node &obj) {
     proxy_type = proxy_TUIC;
     uuid = obj[{"uuid", "token"}].toString();
     password = obj["password"].toString();
-    heartbeat = obj["heartbeat-interval"].toString() + "s";
-    congestionControl = obj["congestion-controler"].toString();
+    auto hb = obj["heartbeat-interval"].toString();
+    if (!hb.isEmpty()) heartbeat = hb + "s";
+    congestionControl = obj["congestion-controller"].toString();
+    if (congestionControl.isEmpty()) congestionControl = obj["congestion-controler"].toString();
   } else if (type == "hysteria") {
     proxy_type = proxy_Hysteria;
     auto &server_ports = obj["ports"];
@@ -286,6 +291,8 @@ bool QUICBean::TryParseYaml(const Configs::Data::Node &obj) {
     downloadMbps = obj["down"].toInt();
     obfsPassword = obj["obfs-password"].toString();
     password = obj["password"].toString();
+  } else {
+    return false;
   }
   add_default_fields(this->entity, obj);
   disableSni = obj["disable-sni"].toBool();
@@ -293,7 +300,7 @@ bool QUICBean::TryParseYaml(const Configs::Data::Node &obj) {
                                      : obj["alpn"].toString();
   sni = obj["sni"].toString();
   allowInsecure = obj["skip-cert-verify"].toBool();
-  return false;
+  return true;
 }
 
 bool QUICBean::TryParseLink(const QString &link) {
@@ -351,8 +358,8 @@ bool QUICBean::TryParseLink(const QString &link) {
     sni = FIRST_OR_SECOND(query.queryItemValue("peer"),
                           query.queryItemValue("sni"));
 
-    connectionReceiveWindow = GetQueryIntValue(query, "recv_window");
-    streamReceiveWindow = GetQueryIntValue(query, "recv_window_conn");
+    connectionReceiveWindow = GetQueryIntValue(query, "recv_window_conn");
+    streamReceiveWindow = GetQueryIntValue(query, "recv_window");
 
     if (query.hasQueryItem("mport")) {
       serverPorts = query.queryItemValue("mport").split(",");

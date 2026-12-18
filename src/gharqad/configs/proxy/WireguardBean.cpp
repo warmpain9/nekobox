@@ -247,9 +247,14 @@ namespace Configs {
                 if (startsWith(key, "Endpoint"))
                 {
                     auto addrPort = value.trimmed();
-                    if (!addrPort.contains(":")) return false;
-                    entity->serverAddress = addrPort.split(":")[0].trimmed();
-                    entity->serverPort = addrPort.split(":")[1].trimmed().toInt();
+                    int colonIdx = addrPort.lastIndexOf(':');
+                    if (colonIdx <= 0) return false;
+                    auto host = addrPort.left(colonIdx).trimmed();
+                    if (host.startsWith('[') && host.endsWith(']')) {
+                        host = host.mid(1, host.size() - 2);
+                    }
+                    entity->serverAddress = host;
+                    entity->serverPort = addrPort.mid(colonIdx + 1).trimmed().toInt();
                 }
                 if (startsWith(key, "S1"))
                 {
@@ -498,7 +503,15 @@ bool WireguardBean::ValidateAmnezia() const {
 bool WireguardBean::parseAmneziaVpnLink(const QString &link) {
     auto payload = SubStrBefore(SubStrAfter(link, "://"), "#").trimmed();
     payload.replace('-', '+').replace('_', '/');
-    const auto plain = qUncompress(QByteArray::fromBase64(payload.toUtf8()));
+    const auto compressed = QByteArray::fromBase64(payload.toUtf8());
+    if (compressed.size() < 4) return false;
+    const quint32 expectedSize =
+        (quint32(static_cast<unsigned char>(compressed[0])) << 24) |
+        (quint32(static_cast<unsigned char>(compressed[1])) << 16) |
+        (quint32(static_cast<unsigned char>(compressed[2])) << 8) |
+         quint32(static_cast<unsigned char>(compressed[3]));
+    if (expectedSize == 0 || expectedSize > 10u * 1024u * 1024u) return false;
+    const auto plain = qUncompress(compressed);
     if (plain.isEmpty()) return false;
 
     const auto root = QJsonDocument::fromJson(plain).object();

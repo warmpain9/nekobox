@@ -1,0 +1,18 @@
+NekoBox Windows x64 5.11.28.9 (Phase 2: C++, Parsers, sing-box 1.14, DB & UI Hardening)
+
+Security & HTTP fixes:
+- Fix release-build password lock bypass in `security_addon.cpp`.
+- Fix silent `allow_insecure = true` default in `Link2Bean.cpp` (`From_Link::add_tls`) and `VMessBean.cpp` (`allowInsecure=0`/`false`).
+- Stop importing untrusted `executable_path`/`extra_args`/`torrc` (`TorBean.cpp`) and `private_key_path` (`SSHBean.cpp`) from share links/subscriptions, and fix `TorBean` inverted path check.
+- Check HTTP 2xx status codes in `HTTPRequestHelper.cpp` and `HTTPRequestHelperGui.cpp` (prevents 404/500/502 server errors from wiping subscriptions or corrupting update downloads), enforce SSL & base-dir containment in `DownloadAsset`, sanitize `assets_name` & GitHub error responses in `check_new_release.js`, and sandbox `jsSubscription` (`js_updater.cpp`).
+
+Data, sing-box 1.14 & parser fixes:
+- Fix `Node::toBoolean()`, `Node::asKeyValueRange()` stack UAF, and `Node::at(size_t)` infinite loop (`ConfigData.cpp`, `Configs.hpp`).
+- Fix inverted `From_Link::add_network` and `From_Link::set_boolean`, and fix `From_Yaml::add_network` (`udp: true` no longer forces UDP-only and breaks TCP).
+- Fix `RouteEntity.cpp` (`"method"` instead of `"reject_method"`, `getOutboundID` returning profile ID, empty-array guard in `set_field_value`) and `ConfigBuilder.cpp` (`blockAll` `dns.final`).
+- Fix `QUICBean.cpp`, `AnyTLSBean.cpp`, `MieruBean.cpp`, `TrustTunnelBean.cpp`, `SnellBean.cpp`, `ShadowSocksBean.cpp`, `WireguardBean.cpp` (including `qUncompress` zip-bomb limit & IPv6 `Endpoint`), and persist ECH settings in `V2RayStreamSettings.hpp`.
+
+UI, DB, Traffic & Platform fixes:
+- Fix >25-profile speedtest deadlock, `querySpeedtest` stack UAF, `url_test_current` null deref, and background-thread `QWidget` calls (`mainwindow_rpc.cpp`, `mainwindow.cpp`, `main.cpp`).
+- Fix `MoveProfileBatch`, `BatchDeleteGroups`, `DatabaseLogger::GetTime` 64-bit return (`Database.cpp`), `ProxyEntity` dangling `weak->entity` (`ProxyEntity.cpp`), and 64-bit `TrafficLooper` totals.
+- Fix `call_updater` overwriting old `temp/updater.exe`, `WinCommander.cpp` `CommandLineToArgvW` quoting for paths with `()`/`&`, and Unix `.desktop` quoting (`AutoRun.cpp`).

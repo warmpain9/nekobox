@@ -67,12 +67,12 @@ bool Stats::DatabaseLogger::Save() {
   return JsonStore::Save();
 }
 
-long Stats::DatabaseLogger::GetTime() {
+qint64 Stats::DatabaseLogger::GetTime() {
   auto now = std::chrono::system_clock::now();
   auto duration = now.time_since_epoch();
   auto millis =
       std::chrono::duration_cast<std::chrono::milliseconds>(duration).count();
-  return millis;
+  return static_cast<qint64>(millis);
 }
 
 namespace Configs {
@@ -1055,7 +1055,7 @@ bool ProfileManager::MoveProfileBatch(
   }
   bool added = false;
   auto group = this->groups[mgid];
-  QSet<std::shared_ptr<Group>> ments;
+  QSet<std::shared_ptr<ProxyEntity>> ments;
   QSet<std::shared_ptr<Group>> grps;
   for (auto ent : ents) {
     int id = ent->id;
@@ -1071,6 +1071,7 @@ bool ProfileManager::MoveProfileBatch(
     grps.insert(grp);
     group->AddProfile(id);
     ent->gid = mgid;
+    ments.insert(ent);
     added = true;
   }
   if (added) {
@@ -1232,23 +1233,25 @@ void ProfileManager::DeleteGroup(int gid) {
 
 void ProfileManager::BatchDeleteGroups(const QList<int> & ids) {
   QSet<int> to_drop;
+  QList<QPair<int, QList<int>>> groupProfilesToDrop;
   for (int gid : ids){
+    auto group = GetGroup(gid);
+    if (group != nullptr && !group->profiles.isEmpty()) {
+      groupProfilesToDrop.append(qMakePair(gid, group->profiles));
+    }
     groupsTabOrder.removeAll(gid);
     to_drop << gid;
     groups.erase(gid);
   }
   if (to_drop.size() > 0){
-   runOnNewThread([=, this] {
-      for (int gid : to_drop){
-       auto group = GetGroup(gid);
-       if (group != nullptr){
-        BatchDeleteProfiles(group->profiles, gid);
-       }
-      }
+    for (const auto &entry : groupProfilesToDrop) {
+      BatchDeleteProfiles(entry.second, entry.first);
+    }
+    runOnNewThread([=, this] {
       lock();
       for (int gid : to_drop){
-       Configs::databaseManager->Drop(Groups, gid);
-       Configs::databaseManager->Drop(Subscriptions, gid);
+        Configs::databaseManager->Drop(Groups, gid);
+        Configs::databaseManager->Drop(Subscriptions, gid);
       }
       unlock();
     });

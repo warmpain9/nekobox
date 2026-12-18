@@ -173,6 +173,9 @@ if (resp_error) {
     }
 } else {
     var array = JSON.parse(resp.text);
+    if (!Array.isArray(array)) {
+        throw new Error((array && array.message) ? array.message : "Unexpected GitHub API response");
+    }
     var bound = '';
 
     if (winget_package) {
@@ -233,7 +236,11 @@ if (resp_error) {
             release_note += ar[0] + ': ' + ar[1];
         }
     }
-    archive_name = "downloads/" + assets_name;
+    let safe_asset_name = String(assets_name || "").split("/").pop().split("\\").pop();
+    if (!safe_asset_name || safe_asset_name === "." || safe_asset_name === ".." || safe_asset_name.indexOf("..") !== -1) {
+        safe_asset_name = "nekobox_update" + archive_extension;
+    }
+    archive_name = "downloads/" + safe_asset_name;
 
     let release_download_url_flag = (release_download_url == '');
 

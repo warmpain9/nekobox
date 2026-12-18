@@ -64,9 +64,11 @@ namespace Configs {
         using namespace Configs::From_Yaml;
         add_default_fields(this->entity, obj);
         password = obj["password"].toString();
-        idle_session_check_interval = obj["idle_session_check_interval"].toString() + "s";
-        idle_session_timeout = obj["idle_session_timeout"].toString() + "s";
-        min_idle_session = obj["min_idle_session"].toInt();
+        auto checkIntv = obj[{"idle-session-check-interval", "idle_session_check_interval"}].toString();
+        if (!checkIntv.isEmpty()) idle_session_check_interval = checkIntv + (checkIntv.endsWith("s") ? "" : "s");
+        auto idleTout = obj[{"idle-session-timeout", "idle_session_timeout"}].toString();
+        if (!idleTout.isEmpty()) idle_session_timeout = idleTout + (idleTout.endsWith("s") ? "" : "s");
+        min_idle_session = obj[{"min-idle-session", "min_idle_session"}].toInt();
         add_tls(stream, obj);
         return true;
     }
@@ -77,10 +79,10 @@ namespace Configs {
         using namespace To_CoreObj_box;
         QJsonObject outbound{
             {"password", password},
-            {"idle_session_check_interval", idle_session_check_interval},
-            {"idle_session_timeout", idle_session_timeout},
             {"min_idle_session", min_idle_session},
         };
+        add_non_empty(outbound, "idle_session_check_interval", idle_session_check_interval);
+        add_non_empty(outbound, "idle_session_timeout", idle_session_timeout);
         add_default_fields(outbound, this);
         stream->BuildStreamSettingsSingBox(&outbound);
         result.outbound = outbound;

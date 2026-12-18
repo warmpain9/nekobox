@@ -46,22 +46,30 @@ Returns the return value of the executed command
 */
 
 QString escapeSpecialCharacters(const QString &arg) {
-    QString escapedArg = arg;
-
-    // Escape double quotes
-    escapedArg.replace("\"", "\\\"");  // Replace " with \"
-
-    // Escape other special characters
-    escapedArg.replace("&", "^&");  // Escape &
-    escapedArg.replace("|", "^|");  // Escape |
-    escapedArg.replace("<", "^<");   // Escape <
-    escapedArg.replace(">", "^>");   // Escape >
-    escapedArg.replace("(", "^(");   // Escape (
-    escapedArg.replace(")", "^)");   // Escape )
-    escapedArg.replace("^", "^^");    // Escape ^
-    escapedArg.replace("%", "^^^%");   // Escape % in batch files
-
-    return escapedArg;
+    // Format argument for Windows CommandLineToArgvW (used by ShellExecuteEx).
+    // Escape double quotes and double any backslashes immediately preceding a quote or end-of-arg.
+    QString out;
+    out.reserve(arg.size() + 4);
+    int backslashes = 0;
+    for (const QChar ch : arg) {
+        if (ch == '\\') {
+            backslashes++;
+        } else if (ch == '"') {
+            out.append(QString(backslashes * 2 + 1, '\\'));
+            out.append('"');
+            backslashes = 0;
+        } else {
+            if (backslashes > 0) {
+                out.append(QString(backslashes, '\\'));
+                backslashes = 0;
+            }
+            out.append(ch);
+        }
+    }
+    if (backslashes > 0) {
+        out.append(QString(backslashes * 2, '\\'));
+    }
+    return out;
 }
 
 uint WinCommander::runProcessElevated(const QString &path,

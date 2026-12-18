@@ -66,7 +66,7 @@ namespace Configs {
         user = obj["user"].toString();
         password = obj["password"].toString();
         privateKey = obj["private_key"].toString();
-        privateKeyPath = obj["private_key_path"].toString();
+        // Do not import local private_key_path from untrusted subscriptions/configs.
         privateKeyPass = obj["private_key_passphrase"].toString();
         hostKey = obj["host_key"].toStringList();
         hostKeyAlgs = obj["host_key_algorithms"].toStringList();
@@ -100,7 +100,7 @@ namespace Configs {
         user = query.queryItemValue("user");
         password = query.queryItemValue("password");
         privateKey = QByteArray::fromBase64(query.queryItemValue("private_key").toUtf8(), QByteArray::OmitTrailingEquals);
-        privateKeyPath = query.queryItemValue("private_key_path");
+        // Do not import local private_key_path from untrusted share links.
         privateKeyPass = query.queryItemValue("private_key_passphrase");
         auto hostKeysRaw = query.queryItemValue("host_key");
         for (const auto &item: hostKeysRaw.split("-")) {

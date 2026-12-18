@@ -499,6 +499,7 @@ private:
 //    void message_queue(MessageQueue & queue);
     void setupConnectionList();
 
+    QDateTime lastSpeedtestProxyListUpdate;
     void querySpeedtest(QDateTime lastProxyListUpdate, const QMap<QString, int>& tag2entID, bool testCurrent);
 
     void queryCountryTest(const QMap<QString, int>& tag2entID, bool testCurrent);

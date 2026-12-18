@@ -24,7 +24,8 @@ namespace Configs {
 
         if (!plugin.trimmed().isEmpty()) {
             outbound["plugin"] = SubStrBefore(plugin, ";");
-            outbound["plugin_opts"] = SubStrAfter(plugin, ";");
+            const auto inlineOpts = SubStrAfter(plugin, ";");
+            outbound["plugin_opts"] = !inlineOpts.isEmpty() ? inlineOpts : plugin_opts;
         }
 
    //     stream->BuildStreamSettingsSingBox(&outbound);
@@ -60,10 +61,10 @@ namespace Configs {
         add_default_fields(this->entity, obj);
         add_network(this, obj);
         add_udp_over_tcp(this, obj);
-        auto & method = obj["method"];
+        auto & method = obj[{"cipher", "method"}];
         auto & password = obj["password"];
         auto & plugin = obj["plugin"];
-        auto & plugin_opts = obj["plugin_opts"];
+        auto & plugin_opts = obj[{"plugin-opts", "plugin_opts"}];
         if (method.isScalar()) this->method = method.toString();
         if (password.isScalar()) this->password = password.toString();
         if (plugin.isScalar()) this->plugin = plugin.toString();

@@ -2471,6 +2471,7 @@ void MainWindow::call_updater() {
 #else
   destinationFilePath += "/temp/updater";
 #endif
+  QFile::remove(destinationFilePath);
   if (QFile::copy(sourceFilePath, destinationFilePath)) {
 #ifdef DEBUG_MODE
     qDebug() << "File copied successfully from" << sourceFilePath << "to"
@@ -2502,7 +2503,7 @@ void MainWindow::on_menu_exit_triggered(bool faster){
   runOnNewThread([overlay, this, &quit, faster]()-> void {
     quit = !faster ? this->on_menu_exit_triggered_func() : true;
     if (faster){
-      hide();
+      runOnUiThread([this] { hide(); });
       prepare_exit();
     } else {
       this->force_hide_tray = false;
@@ -5050,7 +5051,7 @@ bool isNewer(QString assetName) {
   }
 
   version += spl[1]; // version: 1.2.3
-  if (spl_size < 3) {
+  if (spl_size >= 3) {
     auto &spl_2 = spl[2];
     if (spl_2.contains("beta") || spl_2.contains("alpha") ||
         spl_2.contains("rc")) {
@@ -5369,7 +5370,7 @@ skip1:
     this->archive_name = archive_name;
     if (!this->keep_running) {
       this->exit_reason = 1;
-      runOnNewThread([=, this] { on_menu_exit_triggered(); });
+      runOnUiThread([=, this] { on_menu_exit_triggered(); });
     } else {
       this->keep_running = false;
       call_updater();

@@ -1891,7 +1891,9 @@ skip_multiple_jobs:
   dns["servers"] = dnsServers;
   dns["rules"] = dnsRules;
 
-  if (!dataStore->routing->dns_final_out_direct) {
+  if (blockAll) {
+    dns["final"] = "dns-direct";
+  } else if (!dataStore->routing->dns_final_out_direct) {
     dns["final"] = "dns-remote";
   }
   if (!defaultDnsStrat.isEmpty()) {

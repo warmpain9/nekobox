@@ -37,7 +37,8 @@ namespace Configs {
         using namespace Configs::From_Json;
         add_default_fields(this->entity, obj);
         uuid = obj["uuid"].toString();
-        security = obj["security"].toString();
+        security = obj["cipher"].toString();
+        if (security.isEmpty()) security = obj["security"].toString();
         aid = obj["alter_id"].toInt();
         add_mux_state(this, obj);
 
@@ -57,7 +58,8 @@ namespace Configs {
         using namespace Configs::From_Yaml;
         add_default_fields(this->entity, obj);
         uuid = obj["uuid"].toString();
-        security = obj["security"].toString();
+        security = obj["cipher"].toString();
+        if (security.isEmpty()) security = obj["security"].toString();
         aid = obj["alterId"].toInt();
         add_mux_state(this, obj);
 
@@ -131,7 +133,12 @@ namespace Configs {
             auto sni2 = GetQueryValue(query, "peer");
             if (!sni1.isEmpty()) stream->sni = sni1;
             if (!sni2.isEmpty()) stream->sni = sni2;
-            if (!query.queryItemValue("allowInsecure").isEmpty()) stream->allow_insecure = true;
+            auto allowInsecureVal = query.queryItemValue("allowInsecure").trimmed().toLower();
+            auto insecureVal = query.queryItemValue("insecure").trimmed().toLower();
+            if (allowInsecureVal == "1" || allowInsecureVal == "true" ||
+                insecureVal == "1" || insecureVal == "true") {
+                stream->allow_insecure = true;
+            }
             stream->reality_pbk = GetQueryValue(query, "pbk", "");
             stream->reality_sid = GetQueryValue(query, "sid", "");
             stream->utlsFingerprint = GetQueryValue(query, "fp", "");

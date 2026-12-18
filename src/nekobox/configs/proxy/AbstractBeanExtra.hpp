@@ -51,7 +51,7 @@ void add_udp_over_tcp(T *t, QUrlQuery & query){
     template<typename T>
     void add_network(T * t, const QUrlQuery &obj){
         auto network =  GetQueryValue(obj, "network");
-        if (network.isEmpty()){
+        if (!network.isEmpty()){
             *t->network = network;
         }
     }
@@ -209,8 +209,10 @@ namespace From_Yaml {
 
     template<typename T>
     static void add_network(T * t, const Data::Node &obj){
-        auto &network = obj.at("udp");
-        if (network.toBool()) *t->network = "udp";
+        auto &udpNode = obj.at("udp");
+        if (udpNode.isBoolean() && !udpNode.toBool()) {
+            *t->network = "tcp";
+        }
     }
 
     int parseUOT(const Data::Node &obj);

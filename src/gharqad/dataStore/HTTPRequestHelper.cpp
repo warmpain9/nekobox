@@ -144,8 +144,13 @@ HTTPResponse NetworkRequestHelper::HttpJob(const QString &url, bool sendHwid, co
         r = session.Head();
     }
 
+    QString errMsg = r.error ? QString::fromStdString(r.error.message) : "";
+    if (errMsg.isEmpty() && (r.status_code < 200 || r.status_code >= 300)) {
+        errMsg = QString("HTTP %1").arg(r.status_code);
+    }
+
     auto resp = HTTPResponse{
-        r.error ? QString::fromStdString(r.error.message) : "",
+        errMsg,
         QByteArray(r.text.data(), r.text.size()),
         {}
     };

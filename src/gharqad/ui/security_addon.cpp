@@ -158,9 +158,8 @@ bool confirmLockStatic(LockValue val, bool restart){
     if (!checked) {
   #ifdef DEBUG_MODE
       qDebug() << "passwords does not match";
+  #endif
       goto skip_timing;
-            #endif
-
     }
     ret = !(getLocked(val, username));
     if (ret){

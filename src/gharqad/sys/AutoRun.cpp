@@ -75,7 +75,9 @@ void AutoRun_SetEnabled(bool enable) {
     QString desktopFileLocation = userAutoStartPath + appName + QLatin1String(".desktop");
     QStringList appCmdList;
 
-    appCmdList << getApplicationPath();
+    QString appPath = getApplicationPath();
+    appPath.replace("\"", "\\\"");
+    appCmdList << ("\"" + appPath + "\"");
 
     appCmdList << "-tray";
 

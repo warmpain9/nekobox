@@ -55,7 +55,7 @@ namespace Stats {
         STOP_MAP
 
         virtual bool Save() override;
-        static long GetTime();
+        static qint64 GetTime();
 
         long long get_usage_time();
         void initialize();

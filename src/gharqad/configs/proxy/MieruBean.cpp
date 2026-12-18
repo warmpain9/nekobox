@@ -23,7 +23,7 @@ namespace Configs {
         *network = query.queryItemValue("transport").toLower();
         traffic_pattern = GetQueryValue(query, "traffic_pattern");
         *multiplexing = query.queryItemValue("multiplexing");
-        serverPorts = query.queryItemValue("server_ports").split(",");
+        serverPorts = query.queryItemValue("server_ports").split(",", Qt::SkipEmptyParts);
         return true;
     }
     CoreObjOutboundBuildResult MieruBean::BuildCoreObjSingBox() const
@@ -31,12 +31,15 @@ namespace Configs {
         using namespace To_CoreObj_box;
         CoreObjOutboundBuildResult result;
         QJsonObject outbound {
-            {"server_ports", QListStr2QJsonArray(this->serverPorts)},
             {"transport", QString(*this->network).toUpper()},
             {"multiplexing", *this->multiplexing},
         };
         add_username_password(outbound, this);
         add_default_fields(outbound, this);
+        if (!this->serverPorts.isEmpty()) {
+            outbound.remove("server_port");
+            outbound["server_ports"] = QListStr2QJsonArray(this->serverPorts);
+        }
         add_non_empty(outbound, "traffic_pattern", traffic_pattern);
         result.outbound = outbound;
         return result;

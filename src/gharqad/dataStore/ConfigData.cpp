@@ -132,8 +132,13 @@ namespace Configs {
       }
     };  
     bool Node::toBoolean() const {
-      if (isNumber() || isString() || isBoolean()){
-        return this->isNumber() > 0;
+      if (isBoolean()){
+        return this->tag == Tag::True;
+      } else if (isNumber()){
+        return std::get<long double>(this->value) != 0;
+      } else if (isString()){
+        const auto s = std::get<QString>(this->value).trimmed().toLower();
+        return s == "true" || s == "1";
       } else if (isArray() || isMap()){
         return count() > 0;
       } else {
@@ -215,12 +220,12 @@ namespace Configs {
       return std::get<QMap<EnumFieldName, Node>>(this->value).keys();
     }
 
-    KeyValueRange<QMap<EnumFieldName, Configs::Data::Node> &> Node::asKeyValueRange() const {
+    KeyValueRange<QMap<EnumFieldName, Configs::Data::Node>> Node::asKeyValueRange() const {
       QMap<EnumFieldName, Configs::Data::Node> map;
       if (isMap()){
         map = std::get<QMap<EnumFieldName, Node>>(this->value);
       } 
-      return ::asKeyValueRange(map);
+      return ::asKeyValueRange(std::move(map));
     }
 
     int Node::toInt() const { return (int)toNumber(); };
@@ -335,6 +340,7 @@ namespace Configs {
         auto count = this->count();
         while (count <= index){
           this->addLast(Node::null());
+          count++;
         }
         return std::get<QList<Node>>(this->value)[index];
       } else {

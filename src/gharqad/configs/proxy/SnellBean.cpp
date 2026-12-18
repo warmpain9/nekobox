@@ -60,14 +60,14 @@ namespace Configs {
 
     bool SnellBean::TryParseYaml(const Configs::Data::Node& obj)
     {
-        using namespace Configs::From_Json;
+        using namespace Configs::From_Yaml;
         add_default_fields(this->entity, obj);
         add_network(this, obj);
         this->psk = obj["psk"].toString();
         this->version = obj["version"].toInt();
         this->reuse = obj["reuse"].toBool();
-        *this->obfs_mode = obj["obfs_mode"].toString();
-        this->obfs_host = obj["obfs_host"].toString();
+        *this->obfs_mode = obj[{"obfs_mode", "obfs-mode"}].toString();
+        this->obfs_host = obj[{"obfs_host", "obfs-host"}].toString();
         return true;
     }
 }

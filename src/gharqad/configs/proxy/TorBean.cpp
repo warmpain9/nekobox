@@ -17,7 +17,7 @@ namespace Configs {
         using namespace To_CoreObj_box;
         CoreObjOutboundBuildResult result;
         QString path = this->executable_path;
-        if (!path.isEmpty() || !QFile::exists(path)){
+        if (path.isEmpty() || !QFile::exists(path)){
             path = QStandardPaths::findExecutable("tor");
         }
 
@@ -49,31 +49,18 @@ namespace Configs {
     }
     bool TorBean::TryParseJson(const Configs::Data::Node &obj){
         entity->name = obj["tag"].toString();
-        executable_path = obj["executable_path"].toString();
-        extra_args = obj["extra_args"].toStringList();
-        data_directory = obj["data_directory"].toString();
-        torrc = obj["torrc"].toVariantMap();
+        // Do not import executable_path, extra_args, data_directory, or torrc from untrusted configs/subscriptions.
         return true;
     };
     bool TorBean::TryParseYaml(const Configs::Data::Node &obj){
         entity->name = obj["name"].toString();
-        executable_path = obj["executable-path"].toString();
-        extra_args = obj["extra-args"].toStringList();
-        data_directory = obj["data-directory"].toString();
-        torrc = obj["torrc"].toVariantMap();
         return true;
     };
     bool TorBean::TryParseLink(const QString &link){
         using namespace From_Link;
         auto url = QUrl(link);
         if (!url.isValid()) return false;
-        auto q = GetQuery(url);
         entity->name = url.fragment(QUrl::FullyDecoded);
-
-        extra_args = GetQueryListValue(q, "extra_args");
-        executable_path = GetQueryValue(q, "executable_path");
-        data_directory = GetQueryValue(q, "data_directory");
-        torrc = GetQueryMapValue(q, "torrc");
         return true;
     };
 }

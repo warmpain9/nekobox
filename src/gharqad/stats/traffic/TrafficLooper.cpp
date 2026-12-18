@@ -38,21 +38,21 @@ QElapsedTimer elapsedTimer;
         }
 
   
-int TrafficLooper::total_direct_download(){
+qint64 TrafficLooper::total_direct_download(){
     return direct->downlink;
 }
 
 
-int TrafficLooper::total_proxy_download(){
+qint64 TrafficLooper::total_proxy_download(){
     return proxy->downlink;
 }
 
 
-int TrafficLooper::total_direct_upload(){
+qint64 TrafficLooper::total_direct_upload(){
     return direct->uplink;
 }
 
-int TrafficLooper::total_proxy_upload(){
+qint64 TrafficLooper::total_proxy_upload(){
     return proxy->uplink;
 }
 
