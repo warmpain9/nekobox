@@ -60,7 +60,7 @@ func (c *TrafficCounters) TakeAll(ups, downs map[string]int64) {
 // countersFor returns the counters of the matched outbound and of the selected
 // member of each group down to the outbound that carries the connection, each
 // tag once. It walks the chain the same way trafficcontrol.Manager does.
-func (c *TrafficCounters) countersFor(matchOutbound adapter.Outbound) (uploads, downloads []*atomic.Int64) {
+func (c *TrafficCounters) countersFor(matchOutbound adapter.Outbound, network string) (uploads, downloads []*atomic.Int64) {
 	var next string
 	if matchOutbound != nil {
 		next = matchOutbound.Tag()
@@ -78,7 +78,11 @@ func (c *TrafficCounters) countersFor(matchOutbound adapter.Outbound) (uploads, 
 		if !isGroup {
 			break
 		}
-		next = group.Now()
+		selected := group.Selected(network)
+		if selected == nil {
+			break
+		}
+		next = selected.Tag()
 	}
 	c.access.Lock()
 	defer c.access.Unlock()
@@ -104,7 +108,7 @@ func containsTag(tags []string, tag string) bool {
 }
 
 func (c *TrafficCounters) RoutedConnection(ctx context.Context, conn net.Conn, metadata adapter.InboundContext, matchedRule adapter.Rule, matchOutbound adapter.Outbound) net.Conn {
-	uploads, downloads := c.countersFor(matchOutbound)
+	uploads, downloads := c.countersFor(matchOutbound, metadata.Network)
 	if len(uploads) == 0 {
 		return conn
 	}
@@ -112,7 +116,7 @@ func (c *TrafficCounters) RoutedConnection(ctx context.Context, conn net.Conn, m
 }
 
 func (c *TrafficCounters) RoutedPacketConnection(ctx context.Context, conn N.PacketConn, metadata adapter.InboundContext, matchedRule adapter.Rule, matchOutbound adapter.Outbound) N.PacketConn {
-	uploads, downloads := c.countersFor(matchOutbound)
+	uploads, downloads := c.countersFor(matchOutbound, metadata.Network)
 	if len(uploads) == 0 {
 		return conn
 	}
@@ -120,7 +124,7 @@ func (c *TrafficCounters) RoutedPacketConnection(ctx context.Context, conn N.Pac
 }
 
 func (c *TrafficCounters) RoutedFlow(ctx context.Context, metadata adapter.InboundContext, matchedRule adapter.Rule, matchOutbound adapter.Outbound) tun.FlowTracker {
-	uploads, downloads := c.countersFor(matchOutbound)
+	uploads, downloads := c.countersFor(matchOutbound, metadata.Network)
 	if len(uploads) == 0 {
 		return nil
 	}
