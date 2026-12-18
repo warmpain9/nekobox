@@ -119,7 +119,8 @@ void DialogAppSettings::on_button_box_clicked(QAbstractButton *button) {
   };
     {
       QStringListModel *model;
-      auto path = normalizeAppPath(OPEN_FILENAME);
+      auto path = OPEN_FILENAME;
+      path = normalizeAppPath(path);
       if (path != "") {
         int index = this->ui->tun_apps->currentIndex();
 
