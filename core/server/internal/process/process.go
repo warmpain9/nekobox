@@ -4,9 +4,11 @@ import (
 	"fmt"
 	"github.com/sagernet/sing/common/atomic"
 	"os/exec"
+	"sync"
 )
 
 type Process struct {
+	mu      sync.Mutex
 	path    string
 	args    []string
 	noOut   bool
@@ -19,20 +21,24 @@ func NewProcess(path string, args []string, noOut bool) *Process {
 }
 
 func (p *Process) Start() error {
-	p.cmd = exec.Command(p.path, p.args...)
+	p.mu.Lock()
+	cmd := exec.Command(p.path, p.args...)
 
-	p.cmd.Stdout = &pipeLogger{prefix: "Extra Core", noOut: p.noOut}
-	p.cmd.Stderr = &pipeLogger{prefix: "Extra Core", noOut: p.noOut}
+	cmd.Stdout = &pipeLogger{prefix: "Extra Core", noOut: p.noOut}
+	cmd.Stderr = &pipeLogger{prefix: "Extra Core", noOut: p.noOut}
 
-	err := p.cmd.Start()
+	err := cmd.Start()
 	if err != nil {
+		p.mu.Unlock()
 		return err
 	}
+	p.cmd = cmd
 	p.stopped.Store(false)
+	p.mu.Unlock()
 
 	go func() {
 		fmt.Println(p.path, ":", "process started, waiting for it to end")
-		_ = p.cmd.Wait()
+		_ = cmd.Wait()
 		if !p.stopped.Load() {
 			fmt.Println("Extra process exited unexpectedly")
 		}
@@ -41,6 +47,13 @@ func (p *Process) Start() error {
 }
 
 func (p *Process) Stop() {
+	if p == nil {
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	p.stopped.Store(true)
-	_ = p.cmd.Process.Kill()
+	if p.cmd != nil && p.cmd.Process != nil {
+		_ = p.cmd.Process.Kill()
+	}
 }

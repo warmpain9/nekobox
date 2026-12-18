@@ -53,8 +53,11 @@ func main() {
 	// 1. update files
 	LaunchInstaller(box, wd, *version, *chocolatey_source, *winget_install, *verbose, *name)
 	// 2. start
-	os.Chdir(wd)
-	exec.Command("./nekobox.exe", args[2:]...).Start()
+	if err := os.Chdir(wd); err != nil {
+		log.Printf("failed to chdir to %s: %v", wd, err)
+	} else {
+		exec.Command("./nekobox.exe", args[2:]...).Start()
+	}
 }
 
 func LaunchInstaller(updatePackagePath string, installPath string, version string, chocolatey_source string, winget_install bool, verbose bool, name string) {
@@ -69,6 +72,11 @@ func LaunchInstaller(updatePackagePath string, installPath string, version strin
 	if winget_install {
 		if strings.ContainsAny(updatePackagePath, " \t\r\n\"") || strings.HasPrefix(updatePackagePath, "-") {
 			log.Fatalf("invalid winget package identifier: %q", updatePackagePath)
+		}
+		for _, ch := range version {
+			if !((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || ch == '.' || ch == '_' || ch == '-') {
+				log.Fatalf("invalid winget version: %q", version)
+			}
 		}
 		Launch("winget", "install", "--version", version, updatePackagePath, "--override", "/S /WINGET=1 /UNPACK=1 /D="+filepath.Clean(installPath))
 	} else {

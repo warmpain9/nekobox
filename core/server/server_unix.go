@@ -11,7 +11,6 @@ import (
 	"os"
 	"os/exec"
 	"os/user"
-	"path/filepath"
 	"syscall"
 	"time"
 )
@@ -95,6 +94,9 @@ func CreatePolkitRule() {
 }
 */
 
+func restoreSystemDNSOnShutdown() {
+}
+
 func restartAsAdmin(save bool) {
 	elevated, err := isElevated()
 	if elevated {
@@ -117,18 +119,35 @@ func restartAsAdmin(save bool) {
 		log.Fatalf("Cannot get username: %v", err)
 	}
 
-	executablePath, err := filepath.Abs(os.Args[0])
-	args = append(args, pkexecPath, "sh", "-c", "exec \"${0}\" \"${@}\"",
-		"env")
-	environ := os.Environ()
-	args = append(args, environ...)
-	args = append(args, "DISPLAY="+os.Getenv("DISPLAY"), "SUDO_USER="+u.Username,
+	executablePath, err := os.Executable()
+	if err != nil {
+		log.Fatalf("Cannot get executable path: %v", err)
+	}
+	allowedEnv := []string{
+		"DISPLAY",
+		"XAUTHORITY",
+		"WAYLAND_DISPLAY",
+		"XDG_RUNTIME_DIR",
+		"DBUS_SESSION_BUS_ADDRESS",
+		"HOME",
+		"USER",
+		"LANG",
+		"LC_ALL",
+		"NEKOBOX_RULESET_CACHE_DIRECTORY",
+	}
+	args = append(args, pkexecPath, "env")
+	for _, k := range allowedEnv {
+		if v, ok := os.LookupEnv(k); ok && v != "" {
+			args = append(args, k+"="+v)
+		}
+	}
+	args = append(args, "SUDO_USER="+u.Username,
 		"NEKOBOX_APPIMAGE_CUSTOM_EXECUTABLE=nekobox_core", executablePath, "core",
 		"-ruleset-cache-directory", internal.GetRulesetCachedir())
 
 	args = append(args, os.Args[1:]...)
 
-	err = syscall.Exec(pkexecPath, args, environ)
+	err = syscall.Exec(pkexecPath, args, os.Environ())
 	if err != nil {
 		// This part of the code will only be reached if syscall.Exec fails
 		fmt.Println("Error executing 'pkexec':", err)

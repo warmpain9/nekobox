@@ -356,9 +356,12 @@ func (luid LUID) SetDNS(family AddressFamily, servers []netip.Addr, domains []st
 	}
 	dnsInterfaceSettings := &DnsInterfaceSettings{
 		Version:    DnsInterfaceSettingsVersion1,
-		Flags:      DnsInterfaceSettingsFlagNameserver | DnsInterfaceSettingsFlagSearchList,
+		Flags:      DnsInterfaceSettingsFlagNameserver,
 		NameServer: servers16,
-		SearchList: domains16,
+	}
+	if len(domains) > 0 {
+		dnsInterfaceSettings.Flags |= DnsInterfaceSettingsFlagSearchList
+		dnsInterfaceSettings.SearchList = domains16
 	}
 	if family == windows.AF_INET6 {
 		dnsInterfaceSettings.Flags |= DnsInterfaceSettingsFlagIPv6

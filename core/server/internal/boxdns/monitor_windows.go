@@ -6,6 +6,7 @@ import (
 	tun "github.com/sagernet/sing-tun"
 	"github.com/sagernet/sing/common/control"
 	logger2 "github.com/sagernet/sing/common/logger"
+	"sync"
 )
 
 func init() {
@@ -37,6 +38,7 @@ func init() {
 var DnsManagerInstance *DnsManager
 
 type DnsManager struct {
+	mu      sync.Mutex
 	Monitor tun.DefaultInterfaceMonitor
 	lastIfc *control.Interface
 }

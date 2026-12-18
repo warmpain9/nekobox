@@ -17,7 +17,10 @@ import (
 	"os/signal"
 	"runtime"
 	runtimeDebug "runtime/debug"
+	"runtime/metrics"
 	"strconv"
+	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -25,27 +28,42 @@ import (
 	C "github.com/sagernet/sing-box/constant"
 )
 
+var shutdownOnce sync.Once
+
+func shutdownCore(srv *thrift.TSimpleServer) {
+	shutdownOnce.Do(func() {
+		_ = internal.ResetSystemProxy()
+		restoreSystemDNSOnShutdown()
+		if srv != nil {
+			_ = srv.Stop()
+		}
+
+		internal.InstanceMu.Lock()
+		inst := internal.BoxInstance
+		cancel := internal.InstanceCancel
+		extra := internal.ExtraProcess
+		internal.BoxInstance = nil
+		internal.InstanceCancel = nil
+		internal.ExtraProcess = nil
+		internal.InstanceMu.Unlock()
+
+		if inst != nil {
+			closeCtx, closed := context.WithCancel(context.Background())
+			go boxmain.CloseMonitor(closeCtx)
+			if cancel != nil {
+				cancel()
+			}
+			_ = inst.Close()
+			closed()
+		}
+		if extra != nil {
+			extra.Stop()
+		}
+	})
+}
+
 func RunCore(addr net.Addr, _debug *bool) {
 	wsainit()
-
-	osSignals := make(chan os.Signal, 1)
-	signal.Notify(osSignals, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
-	defer func() {
-		signal.Stop(osSignals)
-		close(osSignals)
-	}()
-
-	go func() {
-		_, loaded := <-osSignals
-		if loaded {
-			internal.ResetSystemProxy()
-			if internal.BoxInstance != nil {
-				internal.InstanceCancel()
-				boxmain.CloseMonitor(internal.BoxInstance.StartCtx)
-			}
-			//		closeMonitor(startCtx)
-		}
-	}()
 
 	internal.Debug = *_debug
 
@@ -64,7 +82,7 @@ func RunCore(addr net.Addr, _debug *bool) {
 				conn.Close()
 				fmt.Printf("Core listening at %v\n", address)
 				if network == "unix" {
-					os.Chmod(address, 0770)
+					_ = os.Chmod(address, 0600)
 				}
 				return
 			}
@@ -80,17 +98,27 @@ func RunCore(addr net.Addr, _debug *bool) {
 
 		// 2. Create the TBinaryProtocolFactory using the configuration
 		protocolFactory := thrift.NewTBinaryProtocolFactoryConf(config)
-		//	addr, err := net.ResolveTCPAddr("tcp", listenAddr)
-		//	if err != nil {
-		//		log.Println("error running thrift server: ", err)
-		//	}
 		wsainit()
 
 		transport := thrift.NewTServerSocketFromAddrTimeout(addr, 0)
 		handler := &server{}
 		processor := gen.NewLibcoreServiceProcessor(handler)
-		server := thrift.NewTSimpleServer4(processor, transport, transportFactory, protocolFactory)
-		server.Serve()
+		srv := thrift.NewTSimpleServer4(processor, transport, transportFactory, protocolFactory)
+
+		osSignals := make(chan os.Signal, 1)
+		signal.Notify(osSignals, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+		go func() {
+			if _, ok := <-osSignals; ok {
+				signal.Stop(osSignals)
+				shutdownCore(srv)
+				os.Exit(0)
+			}
+		}()
+
+		if err := srv.Serve(); err != nil {
+			log.Printf("Thrift server stopped: %v", err)
+		}
+		shutdownCore(srv)
 	}
 }
 
@@ -170,8 +198,6 @@ func main() {
 
 	flag.CommandLine.Parse(os.Args[1:])
 
-	os.Args[0] = *_arg0
-
 	var cachedir string
 	cachedir = os.Getenv("NEKOBOX_RULESET_CACHE_DIRECTORY")
 
@@ -184,6 +210,25 @@ func main() {
 	if *_admin {
 		// works on linux only
 		restartAsAdmin(*_save)
+	}
+
+	os.Args[0] = *_arg0
+
+	elevated, _ := isElevated()
+	if elevated && (*redirectError != "" || *redirectOutput != "") {
+		if runtime.GOOS == "windows" {
+			if *redirectError != "" && !strings.HasPrefix(*redirectError, `\\.\pipe\iblis_task_`) {
+				fmt.Fprintf(os.Stderr, "Refusing untrusted elevated error redirect target\n")
+				os.Exit(1)
+			}
+			if *redirectOutput != "" && !strings.HasPrefix(*redirectOutput, `\\.\pipe\iblis_task_`) {
+				fmt.Fprintf(os.Stderr, "Refusing untrusted elevated output redirect target\n")
+				os.Exit(1)
+			}
+		} else {
+			fmt.Fprintf(os.Stderr, "Refusing elevated file redirect on Unix\n")
+			os.Exit(1)
+		}
 	}
 
 	// Redirect stderr and logs if flag is provided
@@ -218,19 +263,22 @@ func main() {
 			} else {
 				fmt.Println("Process exited.")
 			}
+			shutdownCore(nil)
 			os.Exit(1) // Exit the whole program when done
 		}()
 	}
 
 	runtimeDebug.SetMemoryLimit(2 * 1024 * 1024 * 1024) // 2GB
 	go func() {
-		var memStats runtime.MemStats
+		samples := []metrics.Sample{{Name: "/memory/classes/heap/objects:bytes"}}
+		const maxHeapBytes = uint64(1536 * 1024 * 1024) // 1.5 GiB
 		for {
 			time.Sleep(2 * time.Second)
-			runtime.ReadMemStats(&memStats)
-			if memStats.HeapAlloc > 1.5*1024*1024*1024 {
-				// too much memory for sing-box, crash
-				panic("Memory has reached 1.5 GB, this is not normal")
+			metrics.Read(samples)
+			if samples[0].Value.Kind() == metrics.KindUint64 && samples[0].Value.Uint64() > maxHeapBytes {
+				log.Println("Memory has reached 1.5 GiB, shutting down cleanly")
+				shutdownCore(nil)
+				os.Exit(1)
 			}
 		}
 	}()
@@ -281,7 +329,7 @@ unix_resolve:
 unix_unresolve:
 
 	if err != nil {
-		log.Println("error running thrift server: ", err)
+		log.Fatalf("error resolving thrift server address: %v", err)
 	}
 	RunCore(addr, _debug)
 }

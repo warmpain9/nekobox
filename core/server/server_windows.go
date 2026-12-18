@@ -30,7 +30,6 @@ import (
 
 	"github.com/Microsoft/go-winio"
 	"github.com/giert/taskmaster"
-	"github.com/google/shlex"
 	"golang.org/x/sys/windows"
 
 	"github.com/qr243vbi/cmdescape"
@@ -75,6 +74,7 @@ func registerTask(taskName, path, pipe string) error {
 	if err != nil {
 		return (err)
 	}
+	defer svc.Disconnect()
 
 	def := svc.NewTaskDefinition()
 
@@ -201,6 +201,7 @@ func unregisterTask(TaskName string) error {
 			if err != nil {
 				return err
 			}
+			defer svc.Disconnect()
 			err = svc.DeleteTask(TaskName)
 			if err != nil {
 				return err
@@ -215,6 +216,7 @@ func taskExists(taskName string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	defer svc.Disconnect()
 
 	_, err = svc.GetRegisteredTask(taskName)
 	if err != nil {
@@ -276,8 +278,11 @@ func checkTaskScheduler(save bool) error {
 		other_args := []string{"core"}
 		other_args = append(other_args, os.Args[1:]...)
 		other_args = append(other_args, "-redirect-output", stdout_pipe, "-redirect-error", stderr_pipe, "-waitpid", strconv.Itoa(pid), "-ruleset-cache-directory", internal.GetRulesetCachedir())
-		formattedString := cmdescape.QuoteCommand(other_args)
-		err = askRun(formattedString, cfg.Stdin, TaskName)
+		payloadBytes, marshalErr := json.Marshal(other_args)
+		if marshalErr != nil {
+			return marshalErr
+		}
+		err = askRun(string(payloadBytes), cfg.Stdin, TaskName)
 		if err == nil {
 			wg.Wait()
 			os.Exit(0)
@@ -345,17 +350,18 @@ func askRun(args, pipePath, taskname string) error {
 	if err != nil {
 		return err
 	}
-	_, err = task.Run()
-	if err != nil {
-		return err
-	}
 
-	// Listen on the named pipe using go-winio
+	// Listen on the named pipe BEFORE starting the task to avoid a pipe TOCTOU race.
 	ln, err := winio.ListenPipe(pipePath, restrictedPipeConfig())
 	if err != nil {
 		return fmt.Errorf("Error listening on pipe %s: %v\n", pipePath, err)
 	}
 	defer ln.Close()
+
+	_, err = task.Run()
+	if err != nil {
+		return err
+	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), defaultTimeout)
 	defer cancel()
@@ -395,6 +401,9 @@ func runShellExec(command, arguments string, wait bool) (int, error) {
 	if err != nil {
 		return 1, fmt.Errorf("Failed to start elevated process: %s", err.Error())
 	}
+	if sei.hProcess != 0 {
+		defer windows.CloseHandle(windows.Handle(sei.hProcess))
+	}
 
 	if wait {
 		// Wait for the process to finish
@@ -411,22 +420,22 @@ func runShellExec(command, arguments string, wait bool) (int, error) {
 }
 
 func validateCorePipeArgs(raw string) ([]string, error) {
-	args, err := shlex.Split(raw)
-	if err != nil {
-		return nil, fmt.Errorf("failed to parse pipe args: %w", err)
+	var args []string
+	if err := json.Unmarshal([]byte(raw), &args); err != nil {
+		return nil, fmt.Errorf("failed to parse pipe args JSON: %w", err)
 	}
 	if len(args) < 1 || args[0] != "core" {
 		return nil, fmt.Errorf("invalid core command prefix")
 	}
 	valueFlags := map[string]bool{
-		"-address":                true,
-		"-port":                   true,
-		"-socket":                 true,
-		"-argv0":                  true,
+		"-address":                 true,
+		"-port":                    true,
+		"-socket":                  true,
+		"-argv0":                   true,
 		"-ruleset-cache-directory": true,
-		"-waitpid":                true,
-		"-redirect-output":        true,
-		"-redirect-error":         true,
+		"-waitpid":                 true,
+		"-redirect-output":         true,
+		"-redirect-error":          true,
 	}
 	boolFlags := map[string]bool{
 		"-debug": true,
@@ -458,9 +467,19 @@ func validateCorePipeArgs(raw string) ([]string, error) {
 				i++
 				val = args[i]
 			}
-			if (name == "-redirect-output" || name == "-redirect-error") &&
-				!strings.HasPrefix(val, `\\.\pipe\iblis_task_`) {
-				return nil, fmt.Errorf("invalid redirect pipe target for %s", name)
+			switch name {
+			case "-redirect-output", "-redirect-error":
+				if !strings.HasPrefix(val, `\\.\pipe\iblis_task_`) {
+					return nil, fmt.Errorf("invalid redirect pipe target for %s", name)
+				}
+			case "-address":
+				if val != "" && val != "127.0.0.1" && val != "::1" && val != "localhost" {
+					return nil, fmt.Errorf("disallowed non-loopback address %q", val)
+				}
+			case "-port", "-waitpid":
+				if _, convErr := strconv.Atoi(val); convErr != nil {
+					return nil, fmt.Errorf("invalid integer for %s: %w", name, convErr)
+				}
 			}
 			continue
 		}
@@ -554,7 +573,10 @@ func runAdmin() (int, error) {
 	wg.Add(1)
 	go handlePipe(stderr_pipe, os.Stderr, &wg, durableTimeout)
 
-	var ret int
+	type execRes struct {
+		ret int
+		err error
+	}
 
 	pipesDone := make(chan struct{})
 	go func() {
@@ -562,18 +584,18 @@ func runAdmin() (int, error) {
 		close(pipesDone)
 	}()
 
-	cmdDone := make(chan struct{})
+	cmdDone := make(chan execRes, 1)
 	go func() {
-		ret, err = runShellExec(executablePath, formattedString, true)
-		close(cmdDone)
+		r, e := runShellExec(executablePath, formattedString, true)
+		cmdDone <- execRes{ret: r, err: e}
 	}()
 
 	select {
-	case <-cmdDone:
+	case res := <-cmdDone:
+		return res.ret, res.err
 	case <-pipesDone:
+		return 0, nil
 	}
-
-	return ret, err
 }
 
 func isElevated() (bool, error) {
@@ -665,10 +687,12 @@ func KillPid(pid uint32) {
 	p, err := os.FindProcess(int(pid))
 	if err != nil {
 		fmt.Printf("Killing %d process error: %s\n", pid, err.Error())
+		return
 	}
 	err = p.Kill()
 	if err != nil {
 		fmt.Printf("Killing %d process error: %s\n", pid, err.Error())
+		return
 	}
 
 	fmt.Printf("Killing %d process success\n", pid)
@@ -676,14 +700,21 @@ func KillPid(pid uint32) {
 
 func KillProcesses(prefix string, tags map[uint32]bool) {
 	prefix = strings.ToLower(filepath.Clean(prefix))
+	if !strings.HasSuffix(prefix, `\`) {
+		prefix += `\`
+	}
 
-	// Enumerate all PIDs
-	var pids [1024]uint32
+	var pids []uint32
 	var bytesReturned uint32
-
-	err := windows.EnumProcesses(pids[:], &bytesReturned)
-	if err != nil {
-		panic(err)
+	for size := 4096; size <= 65536; size *= 2 {
+		pids = make([]uint32, size)
+		if err := windows.EnumProcesses(pids, &bytesReturned); err != nil {
+			log.Printf("EnumProcesses failed: %v", err)
+			return
+		}
+		if int(bytesReturned) < len(pids)*4 {
+			break
+		}
 	}
 
 	count := bytesReturned / 4
@@ -740,6 +771,9 @@ func DownloadWithProgress(url, outPath string) error {
 		return err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return fmt.Errorf("unexpected HTTP status %d", resp.StatusCode)
+	}
 
 	out, err := os.Create(outPath)
 	if err != nil {
@@ -842,6 +876,12 @@ func InstallerMode() {
 	}
 
 	os.Exit(0)
+}
+
+func restoreSystemDNSOnShutdown() {
+	if boxdns.DnsManagerInstance != nil {
+		_ = boxdns.DnsManagerInstance.SetSystemDNS(nil, true)
+	}
 }
 
 func CheckResolvectl() {

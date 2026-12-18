@@ -10,7 +10,7 @@ var ruleset_cachedir string
 
 func Check(content []byte) error {
 	ctx := newBoxContext()
-	options, err := parseConfig(ctx, content)
+	options, err := parseConfig(ctx, content, false)
 	if err != nil {
 		return err
 	}

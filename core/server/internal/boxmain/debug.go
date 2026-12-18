@@ -36,7 +36,7 @@ func init() {
 		encoder.Encode(memObject)
 	})
 	go func() {
-		err := http.ListenAndServe("0.0.0.0:8964", nil)
+		err := http.ListenAndServe("127.0.0.1:8964", nil)
 		if err != nil {
 			log.Debug(err)
 		}

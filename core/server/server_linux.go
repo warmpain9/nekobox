@@ -12,7 +12,6 @@ import (
 	"syscall"
 	_ "embed"
 	"log"
-	"path/filepath"
 )
 
 
@@ -171,7 +170,7 @@ func checkFlags(save bool){
 			panic(err)
 		}
 		if save {
-			file, err := filepath.Abs(os.Args[0])
+			file, err := os.Executable()
 			if err != nil {
 				panic(err)
 			}

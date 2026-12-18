@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"net"
@@ -23,17 +24,20 @@ import (
 )
 
 const (
-	Gb = 1000 * Mb
-	Mb = 1000 * Kb
-	Kb = 1000
+	Gb                      = 1000 * Mb
+	Mb                      = 1000 * Kb
+	Kb                      = 1000
+	maxRulesetDownloadBytes = 128 << 20 // 128 MiB
 )
 
 var ruleset_cachedir string
 
+var InstanceMu sync.RWMutex
 var BoxInstance *boxbox.Box
 var ExtraProcess *process.Process
 var NeedUnsetDNS bool
 
+var systemProxyMu sync.Mutex
 var SystemProxyController settings.SystemProxy
 var SystemProxyAddr string
 var SystemProxyPort uint16
@@ -42,38 +46,57 @@ var SystemProxySupportSOCKS bool
 var InstanceCancel context.CancelFunc
 var Debug bool
 
-func IsSystemProxyEnabled() bool {
+func isSystemProxyEnabledLocked() bool {
 	return SystemProxyController != nil && SystemProxyController.IsEnabled()
 }
 
+func IsSystemProxyEnabled() bool {
+	systemProxyMu.Lock()
+	defer systemProxyMu.Unlock()
+	return isSystemProxyEnabledLocked()
+}
+
 func ResetSystemProxy() error {
-	if IsSystemProxyEnabled() {
+	systemProxyMu.Lock()
+	defer systemProxyMu.Unlock()
+	if isSystemProxyEnabledLocked() {
 		return SystemProxyController.Disable()
 	}
 	return nil
 }
 
 func SetSystemProxy(ctx context.Context, serverAddr string, serverPort uint16, supportSOCKS bool) error {
-	if BoxInstance == nil {
+	InstanceMu.RLock()
+	hasBox := BoxInstance != nil
+	InstanceMu.RUnlock()
+	if !hasBox {
 		return nil
 	}
+
+	systemProxyMu.Lock()
+	defer systemProxyMu.Unlock()
+
 	if serverAddr == SystemProxyAddr && serverPort == SystemProxyPort && supportSOCKS == SystemProxySupportSOCKS {
-		if IsSystemProxyEnabled() {
+		if isSystemProxyEnabledLocked() {
 			return nil
 		}
-	} else {
-		ResetSystemProxy()
+	} else if isSystemProxyEnabledLocked() {
+		_ = SystemProxyController.Disable()
 	}
-	SystemProxyAddr = serverAddr
-	SystemProxyPort = serverPort
-	SystemProxySupportSOCKS = supportSOCKS
+
 	addr := metadata.ParseSocksaddrHostPort(serverAddr, serverPort)
-	var err error
-	SystemProxyController, err = settings.NewSystemProxy(ctx, addr, supportSOCKS, nil)
+	ctrl, err := settings.NewSystemProxy(ctx, addr, supportSOCKS, nil)
 	if err != nil {
 		return err
 	}
-	return SystemProxyController.Enable()
+	if err := ctrl.Enable(); err != nil {
+		return err
+	}
+	SystemProxyController = ctrl
+	SystemProxyAddr = serverAddr
+	SystemProxyPort = serverPort
+	SystemProxySupportSOCKS = supportSOCKS
+	return nil
 }
 
 func SetRulesetCachedir(v string) bool {
@@ -99,8 +122,11 @@ func BoxCreateHttpClient(instance *boxbox.Box) *http.Client {
 
 func DownloadFile(originalURL, targetPath string, use_default_outbound bool) error {
 	var client *http.Client
-	if use_default_outbound && BoxInstance != nil {
-		client = BoxCreateHttpClient(BoxInstance)
+	InstanceMu.RLock()
+	inst := BoxInstance
+	InstanceMu.RUnlock()
+	if use_default_outbound && inst != nil {
+		client = BoxCreateHttpClient(inst)
 	} else {
 		client = &http.Client{Timeout: 30 * time.Second}
 	}
@@ -148,45 +174,71 @@ func DownloadFile(originalURL, targetPath string, use_default_outbound bool) err
 		return fmt.Errorf("failed to create directory: %v", err)
 	}
 
-	tmpPath := targetPath + ".tmp"
-	outFile, err := os.Create(tmpPath)
+	tmpFile, err := os.CreateTemp(dir, ".ruleset-*.tmp")
 	if err != nil {
-		return fmt.Errorf("failed to create file: %v", err)
+		return fmt.Errorf("failed to create temp file: %v", err)
 	}
+	tmpPath := tmpFile.Name()
 
-	_, copyErr := io.Copy(outFile, resp.Body)
-	closeErr := outFile.Close()
+	n, copyErr := io.Copy(tmpFile, io.LimitReader(resp.Body, maxRulesetDownloadBytes+1))
+	closeErr := tmpFile.Close()
 	if copyErr != nil {
-		os.Remove(tmpPath)
+		_ = os.Remove(tmpPath)
 		return fmt.Errorf("failed to save file: %v", copyErr)
 	}
+	if n > maxRulesetDownloadBytes {
+		_ = os.Remove(tmpPath)
+		return fmt.Errorf("ruleset file exceeds %d bytes limit", maxRulesetDownloadBytes)
+	}
 	if closeErr != nil {
-		os.Remove(tmpPath)
+		_ = os.Remove(tmpPath)
 		return fmt.Errorf("failed to close file: %v", closeErr)
 	}
 
 	_ = os.Remove(targetPath)
 	if err := os.Rename(tmpPath, targetPath); err != nil {
-		os.Remove(tmpPath)
+		_ = os.Remove(tmpPath)
 		return fmt.Errorf("failed to move downloaded file: %v", err)
 	}
 	return nil
 }
 
-func urlToPath(url string) string {
-	url = strings.Replace(url, ":/", "/", 1)
-	url = strings.ReplaceAll(url, "_", "_0_")
-	url = strings.ReplaceAll(url, ":", "_1_")
-	url = strings.ReplaceAll(url, "@", "_2_")
-	url = strings.ReplaceAll(url, "?", "_3_")
-	url = strings.ReplaceAll(url, "=", "_4_")
-	url = strings.ReplaceAll(url, "&", "_5_")
-	url = strings.ReplaceAll(url, "\"", "_6_")
-	url = strings.ReplaceAll(url, "'", "_7_")
-	url = strings.ReplaceAll(url, "*", "_8_")
-	url = filepath.Clean(filepath.FromSlash(url))
-	url = filepath.Clean(filepath.Join(ruleset_cachedir, url))
-	return url
+func urlToPath(rawURL string) (string, error) {
+	if ruleset_cachedir == "" {
+		return "", fmt.Errorf("ruleset cache directory is not set")
+	}
+	parsed, err := url.Parse(rawURL)
+	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+		return "", fmt.Errorf("unsupported ruleset URL scheme")
+	}
+
+	u := strings.Replace(rawURL, ":/", "/", 1)
+	u = strings.ReplaceAll(u, "_", "_0_")
+	u = strings.ReplaceAll(u, ":", "_1_")
+	u = strings.ReplaceAll(u, "@", "_2_")
+	u = strings.ReplaceAll(u, "?", "_3_")
+	u = strings.ReplaceAll(u, "=", "_4_")
+	u = strings.ReplaceAll(u, "&", "_5_")
+	u = strings.ReplaceAll(u, "\"", "_6_")
+	u = strings.ReplaceAll(u, "'", "_7_")
+	u = strings.ReplaceAll(u, "*", "_8_")
+	u = filepath.Clean(filepath.FromSlash(u))
+	target := filepath.Clean(filepath.Join(ruleset_cachedir, u))
+
+	absBase, err := filepath.Abs(ruleset_cachedir)
+	if err != nil {
+		return "", err
+	}
+	absTarget, err := filepath.Abs(target)
+	if err != nil {
+		return "", err
+	}
+	rel, err := filepath.Rel(absBase, absTarget)
+	if err != nil || rel == "." || rel == ".." ||
+		strings.HasPrefix(rel, ".."+string(os.PathSeparator)) || filepath.IsAbs(rel) {
+		return "", fmt.Errorf("ruleset path escapes cache directory")
+	}
+	return target, nil
 }
 
 func fileExists(path string) bool {
@@ -195,13 +247,20 @@ func fileExists(path string) bool {
 }
 
 func CacheHttpBool(url string, use_default_outbound bool, s *bool) string {
-	if url == "" {
+	if url == "" || ruleset_cachedir == "" {
 		if s != nil {
 			*s = false
 		}
 		return ""
 	}
-	path := urlToPath(url)
+	path, err := urlToPath(url)
+	if err != nil {
+		log.Printf("Rejected ruleset URL %s: %v", url, err)
+		if s != nil {
+			*s = false
+		}
+		return ""
+	}
 	if !fileExists(path) {
 		log.Printf("Downloading %s %s", url, func() string {
 			if use_default_outbound {
@@ -287,6 +346,12 @@ func BrateToStr(brate float64) string {
 }
 
 func CalculateBRate(bytes float64, startTime time.Time) float64 {
+	if startTime.IsZero() {
+		return 0
+	}
 	elapsed := time.Since(startTime).Seconds()
+	if elapsed <= 0 {
+		return 0
+	}
 	return bytes / elapsed
 }

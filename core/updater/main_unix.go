@@ -22,12 +22,17 @@ func main() {
 	flag.Parse()
 	// Get the positional arguments
 	args := flag.Args()
+	if len(args) < 2 {
+		log.Fatalf("usage: updater <package> <install_dir> [args...]")
+	}
 	wd := args[1]
 	box := args[0]
 	exe = filepath.Base(os.Args[0])
 	log.Println("exe:", exe, "exe dir:", wd, "box: ", box)
 	time.Sleep(2 * time.Second)
-	os.Chdir(wd)
+	if err := os.Chdir(wd); err != nil {
+		log.Fatalf("failed to chdir to %s: %v", wd, err)
+	}
 	Updater(box, *verbose)
 	os.Chmod("nekobox", 0755)
 	os.Chmod("nekobox_core", 0755)

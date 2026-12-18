@@ -51,6 +51,8 @@ func Updater(updatePackagePath string, verbose bool) {
 			log.Fatalln(err.Error())
 		}
 		f.Close()
+	} else {
+		log.Fatalln("unsupported update package format:", updatePackagePath)
 	}
 
 	// remove old file
@@ -83,7 +85,7 @@ func FindExist(paths []string) string {
 }
 
 func Mv(src, dst string) error {
-	s, err := os.Stat(src)
+	s, err := os.Lstat(src)
 	if err != nil {
 		return err
 	}
@@ -103,10 +105,23 @@ func Mv(src, dst string) error {
 		if err != nil {
 			return err
 		}
-		os.RemoveAll(dst)
-		err = os.Rename(src, dst)
-		if err != nil {
+		backup := dst + ".old"
+		_ = os.RemoveAll(backup)
+		hadDst := false
+		if _, statErr := os.Lstat(dst); statErr == nil {
+			if err := os.Rename(dst, backup); err != nil {
+				return err
+			}
+			hadDst = true
+		}
+		if err := os.Rename(src, dst); err != nil {
+			if hadDst {
+				_ = os.Rename(backup, dst)
+			}
 			return err
+		}
+		if hadDst {
+			_ = os.RemoveAll(backup)
 		}
 	}
 	return nil

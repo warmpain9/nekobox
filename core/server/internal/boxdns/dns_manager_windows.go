@@ -29,14 +29,22 @@ func (d *DnsManager) HandleSystemDNS(ifc *control.Interface, flag int) {
 		log.Println("No DnsManager, you may need to restart nekobox")
 		return
 	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
 	if ifc != nil {
 		if !dnsIsSet {
-			d.restoreSystemDNS(*ifc)
+			_ = d.restoreSystemDNS(*ifc)
 		} else {
-			d.setSystemDNS(*ifc)
+			_ = d.setSystemDNS(*ifc)
 		}
 		if d.lastIfc != nil && d.lastIfc.Index != ifc.Index {
-			d.restoreSystemDNS(*d.lastIfc)
+			_ = d.restoreSystemDNS(*d.lastIfc)
+		}
+		if dnsIsSet {
+			ifcCopy := *ifc
+			d.lastIfc = &ifcCopy
+		} else {
+			d.lastIfc = nil
 		}
 	}
 }
@@ -126,17 +134,17 @@ func (d *DnsManager) isIfcDNSDhcp(ifc control.Interface) (dhcp bool, err error) 
 	return true, nil
 }
 
-func (d *DnsManager) restoreSystemDNS(ifx control.Interface) {
+func (d *DnsManager) restoreSystemDNS(ifx control.Interface) error {
 	luid, err := winipcfg.LUIDFromIndex(uint32(ifx.Index))
 	if err != nil {
 		log.Println("[restoreSystemDNS] failed to get luid from index:", err)
-		return
+		return err
 	}
 
 	dnsServers, err := luid.DNS()
 	if err != nil {
 		log.Println("[restoreSystemDNS] failed to get luid dns servers:", err)
-		return
+		return err
 	}
 
 	isDhcp := false
@@ -153,7 +161,7 @@ func (d *DnsManager) restoreSystemDNS(ifx control.Interface) {
 
 	if !wasSet {
 		log.Println("[restoreSystemDNS] no action needed")
-		return
+		return nil
 	}
 
 	if len(newDnsServers) > 0 && newDnsServers[0].String() == localAddr {
@@ -167,24 +175,25 @@ func (d *DnsManager) restoreSystemDNS(ifx control.Interface) {
 	}
 	if err != nil {
 		log.Println("[restoreSystemDNS] failed to set dns servers:", err)
-	} else {
-		_ = windnsapi.FlushResolverCache()
+		return err
 	}
+	_ = windnsapi.FlushResolverCache()
 
 	log.Println("[restoreSystemDNS] Local DNS Server removed for:", ifx.Name)
+	return nil
 }
 
-func (d *DnsManager) setSystemDNS(ifx control.Interface) {
+func (d *DnsManager) setSystemDNS(ifx control.Interface) error {
 	luid, err := winipcfg.LUIDFromIndex(uint32(ifx.Index))
 	if err != nil {
 		log.Println("[setSystemDNS] failed to get luid from index:", err)
-		return
+		return err
 	}
 
 	dnsServers, err := luid.DNS()
 	if err != nil {
 		log.Println("[setSystemDNS] failed to get luid dns servers:", err)
-		return
+		return err
 	}
 
 	wasSet := false
@@ -218,11 +227,12 @@ func (d *DnsManager) setSystemDNS(ifx control.Interface) {
 
 	if err = luid.SetDNS(winipcfg.AddressFamily(windows.AF_INET), newDnsServers, nil); err != nil {
 		log.Println("[setSystemDNS] failed to set dns servers:", err)
-	} else {
-		_ = windnsapi.FlushResolverCache()
+		return err
 	}
+	_ = windnsapi.FlushResolverCache()
 
 	log.Println("[setSystemDNS] Local DNS Server added for:", ifx.Name)
+	return nil
 }
 
 func (d *DnsManager) SetSystemDNS(ifc *control.Interface, clear bool) error {
@@ -231,7 +241,13 @@ func (d *DnsManager) SetSystemDNS(ifc *control.Interface, clear bool) error {
 		return E.New("No dns Manager, you may need to restart nekobox")
 	}
 
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
 	if ifc == nil {
+		if d.Monitor == nil {
+			return E.New("No dns Monitor, you may need to restart nekobox")
+		}
 		ifc = d.Monitor.DefaultInterface()
 		if ifc == nil {
 			log.Println("Default interface is nil!")
@@ -242,12 +258,17 @@ func (d *DnsManager) SetSystemDNS(ifc *control.Interface, clear bool) error {
 
 	if clear {
 		dnsIsSet = false
-		d.restoreSystemDNS(*ifc)
-		return nil
-	} else {
-		dnsIsSet = true
-		d.lastIfc = ifc
-		d.setSystemDNS(*ifc)
-		return nil
+		err := d.restoreSystemDNS(*ifc)
+		if d.lastIfc != nil && d.lastIfc.Index != ifc.Index {
+			if err2 := d.restoreSystemDNS(*d.lastIfc); err == nil {
+				err = err2
+			}
+		}
+		d.lastIfc = nil
+		return err
 	}
+	dnsIsSet = true
+	ifcCopy := *ifc
+	d.lastIfc = &ifcCopy
+	return d.setSystemDNS(*ifc)
 }

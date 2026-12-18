@@ -18,6 +18,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/shlex"
@@ -65,8 +66,37 @@ func (s *server) CacheHTTP(ctx context.Context, in *gen.CacheURLRequest) (*gen.C
 	return out, nil
 }
 
+var testCtxMu sync.Mutex
+
+func getTestCtx() context.Context {
+	testCtxMu.Lock()
+	defer testCtxMu.Unlock()
+	return testCtx
+}
+
+func resetTestCtx() {
+	testCtxMu.Lock()
+	defer testCtxMu.Unlock()
+	if cancelTests != nil {
+		cancelTests()
+	}
+	testCtx, cancelTests = context.WithCancel(context.Background())
+}
+
+func isElevatedExtraProcessDisallowed(targetAbs string) bool {
+	base := strings.ToLower(filepath.Base(targetAbs))
+	switch base {
+	case "nekobox_core", "nekobox_core.exe", "updater", "updater.exe", "nekobox", "nekobox.exe":
+		return true
+	}
+	return false
+}
+
 func (s *server) Start(ctx context.Context, in *gen.LoadConfigReq) (*gen.ErrorResp, error) {
 	out := new(gen.ErrorResp)
+	internal.InstanceMu.Lock()
+	defer internal.InstanceMu.Unlock()
+
 	if internal.BoxInstance != nil {
 		out.Error = "instance already started"
 		return out, nil
@@ -104,7 +134,8 @@ func (s *server) Start(ctx context.Context, in *gen.LoadConfigReq) (*gen.ErrorRe
 			}
 			rel, relErr := filepath.Rel(exeDir, targetAbs)
 			if exeErr != nil || pathErr != nil || relErr != nil || rel == ".." ||
-				strings.HasPrefix(rel, ".."+string(os.PathSeparator)) || filepath.IsAbs(rel) {
+				strings.HasPrefix(rel, ".."+string(os.PathSeparator)) || filepath.IsAbs(rel) ||
+				isElevatedExtraProcessDisallowed(targetAbs) {
 				err = E.New("refusing to launch untrusted extra process with elevated privileges")
 				return out, nil
 			}
@@ -116,18 +147,32 @@ func (s *server) Start(ctx context.Context, in *gen.LoadConfigReq) (*gen.ErrorRe
 			return out, nil
 		}
 		if in.ExtraProcessConf != "" {
-			extraConfPath := in.ExtraProcessConfDir + string(os.PathSeparator) + "extra.conf"
-			f, e := os.OpenFile(extraConfPath, os.O_CREATE|os.O_TRUNC|os.O_RDWR, 0700)
+			confDir := filepath.Clean(in.ExtraProcessConfDir)
+			dirInfo, statErr := os.Lstat(confDir)
+			if statErr != nil || !dirInfo.IsDir() || (dirInfo.Mode()&os.ModeSymlink != 0) {
+				err = E.New("invalid extra_process_conf_dir")
+				return out, nil
+			}
+			extraConfPath := filepath.Join(confDir, "extra.conf")
+			if linfo, lerr := os.Lstat(extraConfPath); lerr == nil && (linfo.Mode()&os.ModeSymlink != 0) {
+				err = E.New("refusing to overwrite symlink extra.conf")
+				return out, nil
+			}
+			f, e := os.OpenFile(extraConfPath, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0600)
 			if e != nil {
 				err = E.Cause(e, "Failed to open extra.conf")
 				return out, nil
 			}
 			_, e = f.WriteString(in.ExtraProcessConf)
+			closeErr := f.Close()
 			if e != nil {
 				err = E.Cause(e, "Failed to write extra.conf")
 				return out, nil
 			}
-			_ = f.Close()
+			if closeErr != nil {
+				err = E.Cause(closeErr, "Failed to close extra.conf")
+				return out, nil
+			}
 			for idx, arg := range args {
 				if strings.Contains(arg, "%s") {
 					args[idx] = fmt.Sprintf(arg, extraConfPath)
@@ -136,11 +181,12 @@ func (s *server) Start(ctx context.Context, in *gen.LoadConfigReq) (*gen.ErrorRe
 			}
 		}
 
-		internal.ExtraProcess = process.NewProcess(in.ExtraProcessPath, args, in.ExtraNoOut)
-		err = internal.ExtraProcess.Start()
+		proc := process.NewProcess(in.ExtraProcessPath, args, in.ExtraNoOut)
+		err = proc.Start()
 		if err != nil {
 			return out, nil
 		}
+		internal.ExtraProcess = proc
 	}
 
 	internal.BoxInstance, internal.InstanceCancel, err = boxmain.Create([]byte(in.CoreConfig))
@@ -194,7 +240,10 @@ func (s *server) Stop(ctx context.Context, in *gen.EmptyReq) (*gen.ErrorResp, er
 	out := new(gen.ErrorResp)
 	var err error
 
-	internal.ResetSystemProxy()
+	_ = internal.ResetSystemProxy()
+
+	internal.InstanceMu.Lock()
+	defer internal.InstanceMu.Unlock()
 
 	defer func() {
 		if err != nil {
@@ -284,11 +333,11 @@ func (s *server) IPTest(ctx context.Context, in *gen.IPTestRequest) (*gen.QueryI
 	}
 
 	maxConcurrency := in.MaxConcurrency
-	if maxConcurrency >= MaxConcurrentTests || maxConcurrency == 0 {
+	if maxConcurrency <= 0 || maxConcurrency > MaxConcurrentTests {
 		maxConcurrency = MaxConcurrentTests
 	}
 	timeout := time.Duration(in.TestTimeoutMs) * time.Millisecond
-	results := BatchIPTest(testCtx, testInstance, outboundTags, int(maxConcurrency), timeout)
+	results := BatchIPTest(getTestCtx(), testInstance, outboundTags, int(maxConcurrency), timeout)
 
 	res := make([]*gen.IPTestResp, 0, len(results))
 	for idx, data := range results {
@@ -331,7 +380,10 @@ func (s *server) Test(ctx context.Context, in *gen.TestReq) (*gen.TestResp, erro
 	var err error
 	var twice = true
 	if in.TestCurrent {
-		if internal.BoxInstance == nil {
+		internal.InstanceMu.RLock()
+		testInstance = internal.BoxInstance
+		internal.InstanceMu.RUnlock()
+		if testInstance == nil {
 			out.Results = []*gen.URLTestResp{{
 				OutboundTag: ("proxy"),
 				LatencyMs:   (int32(0)),
@@ -339,7 +391,6 @@ func (s *server) Test(ctx context.Context, in *gen.TestReq) (*gen.TestResp, erro
 			}}
 			return out, nil
 		}
-		testInstance = internal.BoxInstance
 	} else {
 		testInstance, cancel, err = boxmain.Create([]byte(in.Config))
 		if err != nil {
@@ -364,10 +415,10 @@ func (s *server) Test(ctx context.Context, in *gen.TestReq) (*gen.TestResp, erro
 	}
 
 	var maxConcurrency = in.MaxConcurrency
-	if maxConcurrency >= 500 || maxConcurrency == 0 {
+	if maxConcurrency <= 0 || maxConcurrency > MaxConcurrentTests {
 		maxConcurrency = MaxConcurrentTests
 	}
-	results := BatchURLTest(testCtx, testInstance, outboundTags, in.URL,
+	results := BatchURLTest(getTestCtx(), testInstance, outboundTags, in.URL,
 		int(maxConcurrency), twice, time.Duration(in.TestTimeoutMs)*time.Millisecond)
 
 	res := make([]*gen.URLTestResp, 0)
@@ -390,8 +441,7 @@ func (s *server) Test(ctx context.Context, in *gen.TestReq) (*gen.TestResp, erro
 func (s *server) StopTest(ctx context.Context, in *gen.EmptyReq) (*gen.EmptyResp, error) {
 	out := new(gen.EmptyResp)
 
-	cancelTests()
-	testCtx, cancelTests = context.WithCancel(context.Background())
+	resetTestCtx()
 
 	return out, nil
 }
@@ -417,10 +467,13 @@ func (s *server) QueryStats(ctx context.Context, in *gen.EmptyReq) (*gen.QuerySt
 	out := new(gen.QueryStatsResp)
 	out.Ups = make(map[string]int64)
 	out.Downs = make(map[string]int64)
-	if internal.BoxInstance == nil {
+	internal.InstanceMu.RLock()
+	inst := internal.BoxInstance
+	internal.InstanceMu.RUnlock()
+	if inst == nil {
 		return out, nil
 	}
-	counters := service.PtrFromContext[boxbox.TrafficCounters](internal.BoxInstance.Context())
+	counters := service.PtrFromContext[boxbox.TrafficCounters](inst.Context())
 	if counters == nil {
 		return out, nil
 	}
@@ -430,10 +483,13 @@ func (s *server) QueryStats(ctx context.Context, in *gen.EmptyReq) (*gen.QuerySt
 
 func (s *server) ListConnections(ctx context.Context, in *gen.EmptyReq) (*gen.ListConnectionsResp, error) {
 	out := new(gen.ListConnectionsResp)
-	if internal.BoxInstance == nil {
+	internal.InstanceMu.RLock()
+	inst := internal.BoxInstance
+	internal.InstanceMu.RUnlock()
+	if inst == nil {
 		return out, nil
 	}
-	manager := service.PtrFromContext[trafficcontrol.Manager](internal.BoxInstance.Context())
+	manager := service.PtrFromContext[trafficcontrol.Manager](inst.Context())
 	if manager == nil {
 		return out, nil
 	}
@@ -473,14 +529,16 @@ func (s *server) SpeedTest(ctx context.Context, in *gen.SpeedTestRequest) (*gen.
 	outboundTags := in.OutboundTags
 	var err error
 	if in.TestCurrent {
-		if internal.BoxInstance == nil {
+		internal.InstanceMu.RLock()
+		testInstance = internal.BoxInstance
+		internal.InstanceMu.RUnlock()
+		if testInstance == nil {
 			out.Results = []*gen.SpeedTestResult_{{
 				OutboundTag: ("proxy"),
 				Error:       ("Instance is not running"),
 			}}
 			return out, nil
 		}
-		testInstance = internal.BoxInstance
 	} else {
 		testInstance, cancel, err = boxmain.Create([]byte(in.Config))
 		if err != nil {
@@ -503,7 +561,7 @@ func (s *server) SpeedTest(ctx context.Context, in *gen.SpeedTestRequest) (*gen.
 		outboundTags = []string{outbound.Tag()}
 	}
 
-	results := BatchSpeedTest(testCtx, testInstance, outboundTags,
+	results := BatchSpeedTest(getTestCtx(), testInstance, outboundTags,
 		in.TestDownload, in.TestUpload, in.SimpleDownload,
 		in.SimpleDownloadAddr, time.Duration(in.TimeoutMs)*time.Millisecond,
 		in.OnlyCountry, in.CountryConcurrency)

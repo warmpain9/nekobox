@@ -1,0 +1,16 @@
+NekoBox Windows x64 5.11.28.8 (Phase 1: Go Core & Updater Hardening)
+
+Security & privilege fixes:
+- Fix Windows scheduled-task `-save` regression: pass args as JSON instead of POSIX `shlex.Split` (which stripped Windows backslashes), and listen on the named pipe before `task.Run()` (`server_windows.go`).
+- Prevent path traversal, race clobbering, and unbounded disk writes in ruleset caching (`utils.go`): enforce `http`/`https` schemes, strict `ruleset_cachedir` containment, 128 MiB limit, and unique `os.CreateTemp` files; stop downloading rulesets during `CheckConfig` (`cmd_check.go`, `cmd_run.go`).
+- Prevent elevated `ExtraProcessPath` abuse of `nekobox_core`/`updater` and symlink/dir escape in `ExtraProcessConfDir` (`server.go`).
+- Restrict elevated `-redirect-output`/`-redirect-error` to task pipes on Windows and disallow file redirects as root on Unix (`main.go`); set Unix RPC socket permissions to `0600`.
+- Fix Linux/FreeBSD `pkexec` environment injection and `-argv0` override (`server_unix.go`, `server_linux.go`, `main.go`).
+- Harden `core/updater` (`main_unix.go`, `updater_unix.go`, `main_windows.go`): argument/chdir error checks, unsupported archive rejection, atomic backup/rollback in `Mv()`, and `winget` version validation.
+
+Stability, concurrency & DNS fixes:
+- Add `InstanceMu`, `systemProxyMu`, `testCtxMu`, `Process.mu` (fixing nil-pointer panic in `Process.Stop()`), `SpTQuerier.mu` in `setIsRunning`, and buffered channel in `runAdmin()`.
+- Fix `simpleDownloadTest` OOM crash (replace `bytes.Buffer` with atomic counter over `io.Discard`), data races, connection leaks, `BatchIPTest` dial timeout, `CalculateBRate` zero-elapsed division, and negative `MaxConcurrency` panic (`test_utils.go`, `server.go`).
+- Fix Windows DNS Manager races, stuck `127.1.1.1` on interface switches, DNS search-domain wipe (`luid.go`), and clean proxy/DNS/box shutdown on signals, `-waitpid`, and memory watchdog (`main.go`, `dns_manager_windows.go`).
+- Fix `KillPid` nil deref, `KillProcesses` sibling-dir prefix & PID truncation, `runShellExec` handle leak, `taskmaster` COM disconnect leak, and bound `asyncDNSRouter` concurrency (`async_dns.go`).
+- Stop leaking raw config secrets in `parseConfig` errors (`cmd_run.go`) and bind debug pprof to `127.0.0.1:8964` (`debug.go`).

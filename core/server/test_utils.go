@@ -2,7 +2,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -13,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"nekobox_core/speedtest"
@@ -87,6 +87,8 @@ func (s *SpeedTestResultQuerier) storeResult(result *SpeedTestResult) {
 }
 
 func (s *SpeedTestResultQuerier) setIsRunning(isRunning bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	s.isRunning = isRunning
 }
 
@@ -133,7 +135,18 @@ func BatchURLTest(ctx context.Context, i *boxbox.Box, outboundTags []string, url
 			resAccess.Unlock()
 		default:
 			time.Sleep(2 * time.Millisecond) // don't spawn goroutines too quickly
-			limiter <- struct{}{}
+			select {
+			case limiter <- struct{}{}:
+			case <-ctx.Done():
+				wg.Done()
+				resAccess.Lock()
+				resMap[tag] = &URLTestResult{
+					Duration: 0,
+					Error:    errors.New("test aborted"),
+				}
+				resAccess.Unlock()
+				continue
+			}
 			go func(t string) {
 				defer wg.Done()
 				outbound, found := outbounds.Outbound(t)
@@ -149,13 +162,16 @@ func BatchURLTest(ctx context.Context, i *boxbox.Box, outboundTags []string, url
 					<-limiter
 					return
 				}
-				client := &http.Client{
-					Transport: &http.Transport{
-						DialContext: func(ctx context.Context, network string, addr string) (net.Conn, error) {
-							return outbound.DialContext(ctx, "tcp", metadata.ParseSocksaddr(addr))
-						},
+				tr := &http.Transport{
+					DisableKeepAlives: true,
+					DialContext: func(dialCtx context.Context, network string, addr string) (net.Conn, error) {
+						return outbound.DialContext(dialCtx, "tcp", metadata.ParseSocksaddr(addr))
 					},
-					Timeout: timeout,
+				}
+				defer tr.CloseIdleConnections()
+				client := &http.Client{
+					Transport: tr,
+					Timeout:   timeout,
 				}
 				// to properly measure muxed configs, let's do the test twice
 				if twice {
@@ -277,43 +293,59 @@ loop_tags:
 	return results
 }
 
+type atomicCountWriter struct {
+	n atomic.Int64
+}
+
+func (w *atomicCountWriter) Write(p []byte) (int, error) {
+	w.n.Add(int64(len(p)))
+	return len(p), nil
+}
+
 func simpleDownloadTest(ctx context.Context, dialer func(ctx context.Context, network string, address string) (net.Conn, error), res *SpeedTestResult, testURL string, timeout time.Duration) error {
 	if timeout <= 0 {
 		timeout = URLTestTimeout
 	}
-	client := &http.Client{
-		Transport: &http.Transport{
-			DialContext: func(ctx context.Context, network string, addr string) (net.Conn, error) {
-				return dialer(ctx, network, addr)
-			},
+	tr := &http.Transport{
+		DisableKeepAlives: true,
+		DialContext: func(dialCtx context.Context, network string, addr string) (net.Conn, error) {
+			return dialer(dialCtx, network, addr)
 		},
-		Timeout: timeout,
+	}
+	defer tr.CloseIdleConnections()
+	client := &http.Client{
+		Transport: tr,
+		Timeout:   timeout,
 	}
 
 	res.ServerName = "N/A"
 	res.ServerCountry = "N/A"
 
-	buf := bytes.NewBuffer(make([]byte, 0, 8*(1<<20)))
-	req, err := http.NewRequestWithContext(ctx, "GET", testURL, nil)
+	reqCtx, cancelReq := context.WithCancel(ctx)
+	defer cancelReq()
+
+	counter := &atomicCountWriter{}
+	req, err := http.NewRequestWithContext(reqCtx, "GET", testURL, nil)
 	if err != nil {
 		return err
 	}
 
-	done := make(chan struct{})
-	var start time.Time
-	var latency int32
+	done := make(chan error, 1)
+	var startNano atomic.Int64
+	var latency atomic.Int32
 
 	go func() {
-		defer close(done)
 		reqStart := time.Now()
-		resp, err := client.Do(req)
-		if err != nil {
-			res.Error = err
+		resp, reqErr := client.Do(req)
+		if reqErr != nil {
+			done <- reqErr
 			return
 		}
-		latency = int32(time.Since(reqStart).Milliseconds())
-		start = time.Now()
-		_, _ = io.Copy(buf, resp.Body)
+		defer resp.Body.Close()
+		latency.Store(int32(time.Since(reqStart).Milliseconds()))
+		startNano.Store(time.Now().UnixNano())
+		_, copyErr := io.Copy(counter, resp.Body)
+		done <- copyErr
 	}()
 
 	ticker := time.NewTicker(time.Millisecond * 50)
@@ -322,19 +354,32 @@ func simpleDownloadTest(ctx context.Context, dialer func(ctx context.Context, ne
 	SpTQuerier.setIsRunning(true)
 	defer SpTQuerier.setIsRunning(false)
 
+	currentRateStr := func() string {
+		ns := startNano.Load()
+		if ns == 0 {
+			return internal.BrateToStr(0)
+		}
+		return internal.BrateToStr(internal.CalculateBRate(float64(counter.n.Load()), time.Unix(0, ns)))
+	}
+
 	for {
 		select {
-		case <-done:
-			res.DlSpeed = internal.BrateToStr(internal.CalculateBRate(float64(buf.Len()), start))
-			res.Latency = latency
+		case workerErr := <-done:
+			if workerErr != nil && !errors.Is(workerErr, context.Canceled) {
+				res.Error = workerErr
+			}
+			res.DlSpeed = currentRateStr()
+			res.Latency = latency.Load()
 			SpTQuerier.storeResult(res)
 			return nil
 		case <-ctx.Done():
+			cancelReq()
+			<-done
 			res.Cancelled = true
 			return ctx.Err()
 		case <-ticker.C:
-			res.DlSpeed = internal.BrateToStr(internal.CalculateBRate(float64(buf.Len()), start))
-			res.Latency = latency
+			res.DlSpeed = currentRateStr()
+			res.Latency = latency.Load()
 			SpTQuerier.storeResult(res)
 		}
 	}
@@ -383,31 +428,31 @@ func speedTestWithDialer(ctx context.Context, dialer func(ctx context.Context, n
 	res.ServerName = srv.Name
 	res.ServerCountry = srv.Country
 
-	done := make(chan struct{})
+	done := make(chan error, 1)
 
 	SpTQuerier.setIsRunning(true)
 	defer SpTQuerier.setIsRunning(false)
 
 	go func() {
-		defer func() { close(done) }()
 		if testDl {
 			timeoutCtx, cancel := context.WithTimeout(ctx, timeout)
-			defer cancel()
-			err = srv.DownloadTestContext(timeoutCtx)
-			if err != nil && !errors.Is(err, context.Canceled) {
-				res.Error = err
+			dlErr := srv.DownloadTestContext(timeoutCtx)
+			cancel()
+			if dlErr != nil && !errors.Is(dlErr, context.Canceled) {
+				done <- dlErr
 				return
 			}
 		}
 		if testUl {
 			timeoutCtx, cancel := context.WithTimeout(ctx, timeout)
-			defer cancel()
-			err = srv.UploadTestContext(timeoutCtx)
-			if err != nil && !errors.Is(err, context.Canceled) {
-				res.Error = err
+			ulErr := srv.UploadTestContext(timeoutCtx)
+			cancel()
+			if ulErr != nil && !errors.Is(ulErr, context.Canceled) {
+				done <- ulErr
 				return
 			}
 		}
+		done <- nil
 	}()
 
 	ticker := time.NewTicker(time.Millisecond * 50)
@@ -415,13 +460,17 @@ func speedTestWithDialer(ctx context.Context, dialer func(ctx context.Context, n
 
 	for {
 		select {
-		case <-done:
+		case workerErr := <-done:
+			if workerErr != nil {
+				res.Error = workerErr
+			}
 			res.DlSpeed = internal.BrateToStr(float64(srv.DLSpeed))
 			res.UlSpeed = internal.BrateToStr(float64(srv.ULSpeed))
 			res.Latency = int32(srv.Latency.Milliseconds())
 			SpTQuerier.storeResult(res)
 			return nil
 		case <-ctx.Done():
+			<-done
 			res.Cancelled = true
 			return ctx.Err()
 		case <-ticker.C:
@@ -490,7 +539,17 @@ func BatchIPTest(ctx context.Context, i *boxbox.Box, outboundTags []string, maxC
 			resAccess.Unlock()
 		default:
 			time.Sleep(2 * time.Millisecond) // don't spawn goroutines too quickly
-			limiter <- struct{}{}
+			select {
+			case limiter <- struct{}{}:
+			case <-ctx.Done():
+				wg.Done()
+				resAccess.Lock()
+				resMap[tag] = &IPTestResult{
+					Error: errors.New("test aborted"),
+				}
+				resAccess.Unlock()
+				continue
+			}
 			go func(t string) {
 				defer wg.Done()
 				outbound, found := outbounds.Outbound(t)
@@ -506,13 +565,16 @@ func BatchIPTest(ctx context.Context, i *boxbox.Box, outboundTags []string, maxC
 					<-limiter
 					return
 				}
-				client := &http.Client{
-					Transport: &http.Transport{
-						DialContext: func(_ context.Context, network string, addr string) (net.Conn, error) {
-							return outbound.DialContext(ctx, "tcp", metadata.ParseSocksaddr(addr))
-						},
+				tr := &http.Transport{
+					DisableKeepAlives: true,
+					DialContext: func(dialCtx context.Context, network string, addr string) (net.Conn, error) {
+						return outbound.DialContext(dialCtx, "tcp", metadata.ParseSocksaddr(addr))
 					},
-					Timeout: timeout,
+				}
+				defer tr.CloseIdleConnections()
+				client := &http.Client{
+					Transport: tr,
+					Timeout:   timeout,
 				}
 				resp, err := ipTest(ctx, client)
 				resAccess.Lock()
@@ -549,7 +611,7 @@ func ipTest(ctx context.Context, client *http.Client) (IPInfo, error) {
 		return res, err
 	}
 	defer resp.Body.Close()
-	data, err := io.ReadAll(resp.Body)
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
 		return res, err
 	}

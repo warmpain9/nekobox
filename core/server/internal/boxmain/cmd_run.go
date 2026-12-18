@@ -32,22 +32,24 @@ type OptionsEntry struct {
 	options option.Options
 }
 
-func parseConfig(ctx context.Context, configContent []byte) (*option.Options, error) {
+func parseConfig(ctx context.Context, configContent []byte, modifyRulesets bool) (*option.Options, error) {
 	var (
 		err error
 	)
 	options, err := json.UnmarshalExtendedContext[option.Options](ctx, configContent)
 	if err != nil {
-		return nil, E.Cause(err, "decode config at ", string(configContent))
+		return nil, E.Cause(err, "decode config")
 	}
-	internal.ModifyRulesets(&options)
+	if modifyRulesets {
+		internal.ModifyRulesets(&options)
+	}
 	return &options, nil
 }
 
 func Create(configContent []byte) (*boxbox.Box, context.CancelFunc, error) {
 	// Fresh context per call: concurrent boxes sharing one service.Registry clobber each other's OutboundManager.
 	ctx := newBoxContext()
-	options, err := parseConfig(ctx, configContent)
+	options, err := parseConfig(ctx, configContent, true)
 	if err != nil {
 		return nil, nil, err
 	}
