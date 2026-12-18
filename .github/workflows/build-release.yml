@@ -51,14 +51,15 @@ jobs:
             enabled: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.build_windows_x64 == 'true' }}
           - goarch: arm64
             enabled: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.build_windows_arm64 == 'true' }}
-    if: matrix.enabled
     steps:
       - name: Checkout repository
+        if: matrix.enabled
         uses: actions/checkout@v4
         with:
           submodules: "true"
 
       - name: Cache Go build
+        if: matrix.enabled
         id: cache-common
         uses: actions/cache@v4
         with:
@@ -66,31 +67,33 @@ jobs:
           key: CommonCache-windows-${{ matrix.goarch }}-${{ hashFiles('script/build_go.sh', 'core/CMakeLists.txt', 'core/server/**', 'core/updater/**') }}-1.26.4
 
       - name: Setup Go
-        if: steps.cache-common.outputs.cache-hit != 'true'
+        if: matrix.enabled && steps.cache-common.outputs.cache-hit != 'true'
         uses: actions/setup-go@v5
         with:
           go-version: "1.26.4"
           cache-dependency-path: core/server/go.sum
 
       - name: Install thrift-compiler
-        if: steps.cache-common.outputs.cache-hit != 'true'
+        if: matrix.enabled && steps.cache-common.outputs.cache-hit != 'true'
         uses: awalsh128/cache-apt-pkgs-action@latest
         with:
           packages: thrift-compiler
           version: 1.0
 
       - name: Build Go core (Windows ${{ matrix.goarch }})
-        if: steps.cache-common.outputs.cache-hit != 'true'
+        if: matrix.enabled && steps.cache-common.outputs.cache-hit != 'true'
         shell: bash
         run: |
           export SKIP_UPDATER=OFF
           GO_MOD_TIDY=ON GOOS=windows GOARCH=${{ matrix.goarch }} ./script/build_go.sh
 
       - name: Package Go artifacts
+        if: matrix.enabled
         shell: bash
         run: tar czvf artifacts.tgz ./deployment
 
       - name: Upload Go artifacts
+        if: matrix.enabled
         uses: actions/upload-artifact@v4
         with:
           name: nekobox-${{ github.sha }}-Common-windows-${{ matrix.goarch }}
@@ -121,16 +124,17 @@ jobs:
             skip_nsis: "true"
             artifact_name: release-assets-windows-arm64
             enabled: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.build_windows_arm64 == 'true' }}
-    if: matrix.enabled
     env:
       ACTIONS_ALLOW_UNSECURE_COMMANDS: true
     steps:
       - name: Checkout repository
+        if: matrix.enabled
         uses: actions/checkout@v4
         with:
           submodules: "true"
 
       - name: Resolve version
+        if: matrix.enabled
         shell: bash
         run: |
           VER="${{ github.event.inputs.release_version }}"
@@ -144,10 +148,11 @@ jobs:
           echo "INPUT_VERSION=${VER#v}" >> "$GITHUB_ENV"
 
       - name: Setup Ninja
+        if: matrix.enabled
         uses: qr243vbi/setup-ninja@master
 
       - name: Ensure NSIS
-        if: matrix.skip_nsis != 'true'
+        if: matrix.enabled && matrix.skip_nsis != 'true'
         shell: bash
         run: |
           if [[ -x "/c/Program Files (x86)/NSIS/makensis.exe" ]]; then
@@ -160,11 +165,13 @@ jobs:
           fi
 
       - name: Setup MSVC
+        if: matrix.enabled
         uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: ${{ matrix.target }}
 
       - name: vcpkg build
+        if: matrix.enabled
         uses: qr243vbi/vcpkg-action@master
         with:
           pkgs: thrift boost-filesystem boost-dll boost-headers boost-bimap cpr leveldb yaml-cpp quickjs-ng
@@ -173,19 +180,21 @@ jobs:
           token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Download Go artifacts
+        if: matrix.enabled
         uses: actions/download-artifact@v4
         with:
           name: nekobox-${{ github.sha }}-Common-windows-${{ matrix.goarch }}
           path: download-artifact/Common-windows-${{ matrix.goarch }}
 
       - name: Download srslist.json
+        if: matrix.enabled
         shell: bash
         run: |
           curl -fLso "srslist.json" "https://github.com/qr243vbi/ruleset/raw/refs/heads/rule-set/srslist.json"
           mkdir -p build
 
       - name: Cache Qt 6.10.0 x86_64
-        if: matrix.target == 'x86_64'
+        if: matrix.enabled && matrix.target == 'x86_64'
         id: cache-qt
         uses: actions/cache@v4
         with:
@@ -193,7 +202,7 @@ jobs:
           key: Qt6-6.10.0_x86_64-v1
 
       - name: Install Qt 6.10.0 x86_64
-        if: matrix.target == 'x86_64'
+        if: matrix.enabled && matrix.target == 'x86_64'
         shell: bash
         run: |
           if [[ "${{ steps.cache-qt.outputs.cache-hit }}" != "true" ]]; then
@@ -207,7 +216,7 @@ jobs:
           echo "${{ github.workspace }}\Qt_6.10.0_x86_64\bin" >> "$GITHUB_PATH"
 
       - name: Install Qt 6.10.3 ARM64
-        if: matrix.target == 'arm64'
+        if: matrix.enabled && matrix.target == 'arm64'
         uses: jurplel/install-qt-action@v4.3.1
         with:
           version: "6.10.3"
@@ -216,6 +225,7 @@ jobs:
           cache-key-prefix: QtCache-windows-arm64
 
       - name: Windows - Configure, Build and Package
+        if: matrix.enabled
         shell: bash
         run: |
           export INPUT_VERSION="${INPUT_VERSION#v}"
@@ -238,6 +248,7 @@ jobs:
           source ./script/deploy_windows.sh "${{ matrix.target }}"
 
       - name: Upload Windows ${{ matrix.name }} binaries
+        if: matrix.enabled
         uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact_name }}
@@ -266,14 +277,15 @@ jobs:
             arch1: aarch64
             artifact_name: release-assets-linux-arm64
             enabled: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.build_linux_arm64 == 'true' }}
-    if: matrix.enabled
     steps:
       - name: Checkout repository
+        if: matrix.enabled
         uses: actions/checkout@v4
         with:
           submodules: "true"
 
       - name: Resolve version
+        if: matrix.enabled
         shell: bash
         run: |
           VER="${{ github.event.inputs.release_version }}"
@@ -287,6 +299,7 @@ jobs:
           echo "INPUT_VERSION=${VER#v}" >> "$GITHUB_ENV"
 
       - name: Install Linux dependencies
+        if: matrix.enabled
         shell: bash
         run: |
           sudo apt-get update
@@ -298,6 +311,7 @@ jobs:
             libx11-dev libxkbcommon-dev libgl1-mesa-dev
 
       - name: Cache Go build
+        if: matrix.enabled
         id: cache-go
         uses: actions/cache@v4
         with:
@@ -305,14 +319,14 @@ jobs:
           key: CommonCache-linux-${{ matrix.goarch }}-${{ hashFiles('script/build_go.sh', 'core/CMakeLists.txt', 'core/server/**', 'core/updater/**') }}-1.26.4
 
       - name: Setup Go
-        if: steps.cache-go.outputs.cache-hit != 'true'
+        if: matrix.enabled && steps.cache-go.outputs.cache-hit != 'true'
         uses: actions/setup-go@v5
         with:
           go-version: "1.26.4"
           cache-dependency-path: core/server/go.sum
 
       - name: Build Go core (Linux ${{ matrix.goarch }})
-        if: steps.cache-go.outputs.cache-hit != 'true'
+        if: matrix.enabled && steps.cache-go.outputs.cache-hit != 'true'
         shell: bash
         run: |
           export SKIP_UPDATER=OFF
@@ -321,13 +335,14 @@ jobs:
           cp -a "deployment/linux-${{ matrix.goarch }}/." "go-cache/linux-${{ matrix.goarch }}/"
 
       - name: Restore Go core
-        if: steps.cache-go.outputs.cache-hit == 'true'
+        if: matrix.enabled && steps.cache-go.outputs.cache-hit == 'true'
         shell: bash
         run: |
           mkdir -p "deployment/linux-${{ matrix.goarch }}"
           cp -a "go-cache/linux-${{ matrix.goarch }}/." "deployment/linux-${{ matrix.goarch }}/"
 
       - name: Cache ccache
+        if: matrix.enabled
         uses: actions/cache@v4
         with:
           path: ~/.cache/ccache
@@ -336,6 +351,7 @@ jobs:
             ccache-linux-${{ matrix.goarch }}-
 
       - name: Cache AppImage tools
+        if: matrix.enabled
         uses: actions/cache@v4
         with:
           path: |
@@ -346,11 +362,13 @@ jobs:
           key: appimage-tools-${{ matrix.arch1 }}-v1
 
       - name: Download srslist.json
+        if: matrix.enabled
         shell: bash
         run: |
           curl -fLso "srslist.json" "https://github.com/qr243vbi/ruleset/raw/refs/heads/rule-set/srslist.json"
 
       - name: Linux - Configure, Build and Package
+        if: matrix.enabled
         shell: bash
         run: |
           export INPUT_VERSION="${INPUT_VERSION#v}"
@@ -359,6 +377,7 @@ jobs:
           UNAME="${{ matrix.uname }}" bash ./script/deploy_linux64.sh
 
       - name: Upload Linux ${{ matrix.name }} binaries
+        if: matrix.enabled
         uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact_name }}
