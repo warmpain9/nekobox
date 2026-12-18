@@ -786,7 +786,6 @@ bool jsInit(
 
 
 // Forward declarations from your previous conversion code
-bool jsInit(JSContext* ctx, QString* updater_js, JsUpdaterWindow* factory);
 void getString(JSContext* ctx, QString name, QString* value);
 void getBoolean(JSContext* ctx, QString name, bool* value);
 
