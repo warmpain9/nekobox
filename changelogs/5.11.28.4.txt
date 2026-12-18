@@ -1,0 +1,17 @@
+## NekoBox Fork v5.11.28.4 (Windows x64)
+
+База: стабильный релиз `5.11.28.3` без регрессий пре-релиза `.7`.
+
+### Ядро и протоколы
+- Ядро обновлено до **sing-box `v1.14.10-extended-2.7.6`** (Go `1.26.4`) с нативным транспортом **`v2rayxhttp`** (без внешнего Xray-core), Hysteria2, VLESS, AmneziaWG, Mieru, TrustTunnel, Naive, Tailscale, TUIC, AnyTLS.
+- Адаптированы `boxbox/box.go`, `traffic_counters.go`, `boxmain` и `utils.go` под sing-box `1.14.10`.
+- В `TrojanVLESSBean`: добавлены алиасы `splithttp` -> `xhttp` и `raw` -> `tcp`, исправлен парсинг `allowInsecure=0`/`false`.
+- В `QUICBean` (Hysteria / Hysteria2 / TUIC): учёт глобального `skip_cert` и пользовательского `alpn`.
+- Убрано устаревшее поле `independent_cache` и добавлена авто-миграция `match_response` для импортируемых full-JSON подписок.
+
+### Стабильность Windows / TUN / DNS / UI
+- **Windows `process_path`:** нормализация путей приложений в нативные разделители `\` в TUN-правилах (`tun_split`), `DialogAppSettings` и маршрутах (`RouteEntity`); правила `tun_split` подняты выше общих правил маршрутизации; починен мультивыбор для `direct` и `block`.
+- **Загрузка и кеш ruleset-ов (`utils.go`):** убран краш `log.Fatalf` при ошибке сети, исправлен инвертированный флаг прокси `use_default_outbound`, добавлен таймаут `30s`, проверка HTTP `2xx` и атомарная запись через `.tmp`.
+- **Стабильность Go-ядра и DNS:** защита от потери `BoxInstance` при повторном `Start()`, остановка `ExtraProcess` при ошибке старта, исправлен путь реестра в `dns_manager_windows.go`.
+- **DNS и сниффинг:** подключены `remote_dns_strategy` и `direct_dns_strategy`, `needDirectDnsRules` перенесён выше `fakeip`, починен `SniffingMode::FOR_DESTINATION` (`override_destination`), исправлен парсер порта DNS (`:` и `[IPv6]:port`).
+- **Portable и UX:** поддержка маркера `portable.txt` рядом с `nekobox.exe` (и `-portable`), ограничение буфера логов (`3000` блоков), пункт **`Reset System Proxy & DNS`** в меню Program / трее, апдейтер перенаправлен на `warmpain9/nekobox`.

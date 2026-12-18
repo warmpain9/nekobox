@@ -165,6 +165,10 @@ jobs:
         run: |
           TAG="${GITHUB_REF_NAME}"
           if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" --title "$TAG" --notes "NekoBox Windows x64 ($TAG)"
+            if [ -f "changelogs/${TAG#v}.txt" ]; then
+              gh release create "$TAG" --title "$TAG" --notes-file "changelogs/${TAG#v}.txt"
+            else
+              gh release create "$TAG" --title "$TAG" --notes "NekoBox Windows x64 ($TAG)"
+            fi
           fi
           gh release upload "$TAG" deployment/*.zip deployment/*-installer.exe --clobber
