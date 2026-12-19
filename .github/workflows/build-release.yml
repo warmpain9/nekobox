@@ -378,16 +378,19 @@ jobs:
             -e UNAME="${{ matrix.uname }}" \
             -e APPIMAGE_EXTRACT_AND_RUN=1 \
             ghcr.io/void-linux/void-glibc:latest \
-            bash -e -c '
-              git config --global --add safe.directory /app
+            /bin/sh -e -c '
+              xbps-install -Syu -y xbps || true
               xbps-install -Syu -y
-              xbps-install -y bash cmake git ninja jq curl ccache wget sed util-linux coreutils shadow squashfs-tools \
-                qt6-base-devel qt6-svg-devel qt6-wayland qt6-base qt6-tools \
-                thrift-devel thrift openssl-devel boost-devel acl-devel libunistring-devel libcurl-devel libzstd-devel \
-                patchelf pkg-config base-devel tar xz which file yaml-cpp-devel leveldb-devel
+              xbps-install -y bash cmake git ninja jq curl ccache wget sed util-linux coreutils shadow squashfs-tools
+              xbps-install -y qt6-base-devel thrift-devel openssl-devel boost-devel lmdb-devel acl-devel libunistring-devel libcurl-devel libzstd-devel patchelf
+              xbps-install -y pkg-config qt6-base qt6-tools thrift base-devel
+              xbps-install -y tar xz which file
+              xbps-install -y yaml-cpp-devel leveldb-devel
+              git config --global --add safe.directory /app
               cmake -S . -B build -GNinja -DCMAKE_BUILD_TYPE=Release -DBUILD_GO_PARTS=OFF -DSKIP_UPDATER=OFF "-DNKR_DEFAULT_VERSION=${INPUT_VERSION}"
               cmake --build build -j "$(nproc)"
               bash ./script/deploy_linux64.sh
+              chmod -R a+rX deployment
             '
 
       - name: Upload Linux ${{ matrix.name }} binaries
