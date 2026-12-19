@@ -76,7 +76,10 @@ void AutoRun_SetEnabled(bool enable) {
     QStringList appCmdList;
 
     QString appPath = getApplicationPath();
+    appPath.replace("\\", "\\\\");
     appPath.replace("\"", "\\\"");
+    appPath.replace("$", "\\$");
+    appPath.replace("`", "\\`");
     appCmdList << ("\"" + appPath + "\"");
 
     appCmdList << "-tray";

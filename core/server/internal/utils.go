@@ -122,12 +122,15 @@ func BoxCreateHttpClient(instance *boxbox.Box) *http.Client {
 
 func DownloadFile(originalURL, targetPath string, use_default_outbound bool) error {
 	var client *http.Client
-	InstanceMu.RLock()
-	inst := BoxInstance
-	InstanceMu.RUnlock()
-	if use_default_outbound && inst != nil {
-		client = BoxCreateHttpClient(inst)
-	} else {
+	if use_default_outbound {
+		InstanceMu.RLock()
+		inst := BoxInstance
+		InstanceMu.RUnlock()
+		if inst != nil {
+			client = BoxCreateHttpClient(inst)
+		}
+	}
+	if client == nil {
 		client = &http.Client{Timeout: 30 * time.Second}
 	}
 

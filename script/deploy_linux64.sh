@@ -91,6 +91,7 @@ fi
 [[ -f linuxdeploy-plugin-qt-$ARCH2.AppImage ]]  || wget -O linuxdeploy-plugin-qt-$ARCH2.AppImage    https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-$ARCH2.AppImage
 [[ -f appimagetool-${ARCH1}.AppImage ]]         || wget -O appimagetool-$ARCH1.AppImage             https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-${ARCH1}.AppImage
 chmod +x *.AppImage ||:
+ln -sf "$CURDIR/linuxdeploy-plugin-qt-$ARCH2.AppImage" "$CURDIR/linuxdeploy-plugin-qt"
 
 QMAKE_CMD="${QMAKE:-$(command -v qmake6 || command -v qmake || true)}"
 if [[ -n "$QMAKE_CMD" ]]; then
@@ -116,6 +117,7 @@ export EXTRA_PLATFORM_PLUGINS
 
 (
 cd "$CURDIR"
+export PATH="$CURDIR:$PATH"
 "./linuxdeploy-$ARCH2.AppImage" --appdir "$DEST"  --executable "$DEST/$nekobox" --plugin qt
 )
 

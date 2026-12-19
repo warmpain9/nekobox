@@ -263,8 +263,12 @@ bool QUICBean::TryParseYaml(const Configs::Data::Node &obj) {
     proxy_type = proxy_TUIC;
     uuid = obj[{"uuid", "token"}].toString();
     password = obj["password"].toString();
-    auto hb = obj["heartbeat-interval"].toString();
-    if (!hb.isEmpty()) heartbeat = hb + "s";
+    auto hb = obj["heartbeat-interval"].toString().trimmed();
+    if (!hb.isEmpty()) {
+      bool ok = false;
+      hb.toInt(&ok);
+      heartbeat = ok ? (hb + "s") : hb;
+    }
     congestionControl = obj["congestion-controller"].toString();
     if (congestionControl.isEmpty()) congestionControl = obj["congestion-controler"].toString();
   } else if (type == "hysteria") {

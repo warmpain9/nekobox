@@ -1363,6 +1363,7 @@ skip_updater_hide:
         if (ui->system_dns->isChecked()) {
           ui->system_dns->setChecked(false);
         }
+        Configs::dataStore->system_dns_set = false;
         set_misc_checkboxes();
         MW_show_log("[Network] System proxy and DNS have been reset.");
       });

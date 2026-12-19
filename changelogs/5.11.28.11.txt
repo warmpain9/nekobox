@@ -1,0 +1,8 @@
+### v5.11.28.11
+- Fixed critical `Start()` self-deadlock in Go core when starting a profile with an uncached remote `rule_set` (`DownloadFile` no longer locks `InstanceMu` when `use_default_outbound` is false).
+- Fixed `ConfigBuilder.cpp` AND-ing `rule_set` and domain matchers inside single `directResolveRule` / `blockIpVerRule` / `directDnsRule` objects; they now emit separate rules so `ipv4_only`/`ipv6_only` direct DNS rules work properly alongside `ruleset:` bypass rules.
+- Fixed Linux elevated UDS (`0660` preserves POSIX ACLs for non-root GUI) and Linux AppImage `pkexec` elevation (`APPIMAGE` path + `os.Args[0]` ordering).
+- Fixed Windows Task Scheduler (`-save`) rejecting UDS mode (`-port -1 -address <TempDir>\*.sock`) and added error exit reporting in `launch-server-mode`.
+- Fixed Simple Download SpeedTest marking slow/large downloads `"Unavailable"` on timeout, guarded `ListConnections` empty `ProcessPath`, and guarded `DnsManager.SetSystemDNS` state on error.
+- Fixed `jsSubscription()` sandbox `ReferenceError` in `res/updater.js`, `ShadowSocksBean` `plugin_opts` without `;`, `MainWindow` speedtest mutex leak & `QDateTime` data race, `DownloadAsset` false-success on resume rejection, `Reset System Proxy & DNS` `system_dns_set` flag, YAML duration `"s"` suffix handling, and Linux `.desktop` escaping.
+- Fixed Linux AppImage `linuxdeploy-plugin-qt` `PATH` lookup in `script/deploy_linux64.sh`.

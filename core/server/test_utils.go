@@ -345,6 +345,12 @@ func simpleDownloadTest(ctx context.Context, dialer func(ctx context.Context, ne
 		latency.Store(int32(time.Since(reqStart).Milliseconds()))
 		startNano.Store(time.Now().UnixNano())
 		_, copyErr := io.Copy(counter, resp.Body)
+		if copyErr != nil && counter.n.Load() > 0 {
+			var netErr net.Error
+			if errors.Is(copyErr, context.DeadlineExceeded) || (errors.As(copyErr, &netErr) && netErr.Timeout()) {
+				copyErr = nil
+			}
+		}
 		done <- copyErr
 	}()
 

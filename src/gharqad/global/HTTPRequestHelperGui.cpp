@@ -40,6 +40,8 @@ QString Configs_network::NetworkRequestHelperGui::DownloadAsset(const QString &u
 
         const int maxRetries = Configs::dataStore->download_retries;
         cpr::Response r;
+        bool downloadSucceeded = false;
+        bool retriedFresh = false;
 
         for (int i = 0; i < maxRetries; ++i)
         {
@@ -146,8 +148,13 @@ QString Configs_network::NetworkRequestHelperGui::DownloadAsset(const QString &u
             if (!r.error && r.status_code >= 200 && r.status_code < 300) {
                 if (existingSize > 0 && r.status_code == 200) {
                     QFile::remove(filePath);
+                    if (!retriedFresh && i == maxRetries - 1) {
+                        retriedFresh = true;
+                        --i;
+                    }
                     continue;
                 }
+                downloadSucceeded = true;
                 break;
             }
             if (r.status_code >= 400 || r.status_code < 200) {
@@ -172,11 +179,15 @@ QString Configs_network::NetworkRequestHelperGui::DownloadAsset(const QString &u
         // =========================
         // ERROR HANDLING
         // =========================
-        if (r.error || r.status_code < 200 || r.status_code >= 300)
+        if (!downloadSucceeded)
         {
-            result = r.error
-                ? QString::fromStdString(r.error.message)
-                : QString("HTTP %1").arg(r.status_code);
+            if (r.error) {
+                result = QString::fromStdString(r.error.message);
+            } else if (r.status_code >= 200 && r.status_code < 300) {
+                result = "Download failed (resume rejected by server)";
+            } else {
+                result = QString("HTTP %1").arg(r.status_code);
+            }
 
             qint64 size = QFileInfo(filePath).exists()
                 ? QFileInfo(filePath).size()

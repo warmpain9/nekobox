@@ -143,7 +143,7 @@ jobs:
             VER="$(tr -d '[:space:]' < RELEASE_VERSION)"
           fi
           if [[ -z "$VER" ]]; then
-            VER="5.11.28.10-fork.${GITHUB_RUN_NUMBER}"
+            VER="5.11.28.11-fork.${GITHUB_RUN_NUMBER}"
           fi
           echo "INPUT_VERSION=${VER#v}" >> "$GITHUB_ENV"
 
@@ -294,7 +294,7 @@ jobs:
             VER="$(tr -d '[:space:]' < RELEASE_VERSION)"
           fi
           if [[ -z "$VER" ]]; then
-            VER="5.11.28.10-fork.${GITHUB_RUN_NUMBER}"
+            VER="5.11.28.11-fork.${GITHUB_RUN_NUMBER}"
           fi
           echo "INPUT_VERSION=${VER#v}" >> "$GITHUB_ENV"
 
@@ -368,13 +368,19 @@ jobs:
         run: |
           curl -fLso "srslist.json" "https://github.com/qr243vbi/ruleset/raw/refs/heads/rule-set/srslist.json"
 
-      - name: Linux - Configure, Build and Package
+      - name: Linux - Configure & Build C++
         if: matrix.enabled
         shell: bash
         run: |
           export INPUT_VERSION="${INPUT_VERSION#v}"
           cmake -S . -B build -GNinja -DCMAKE_BUILD_TYPE=Release -DBUILD_GO_PARTS=OFF -DSKIP_UPDATER=OFF "-DNKR_DEFAULT_VERSION=${INPUT_VERSION}"
           cmake --build build -j "$(nproc)"
+
+      - name: Linux - Package tar.gz & AppImage
+        if: matrix.enabled
+        shell: bash
+        run: |
+          export INPUT_VERSION="${INPUT_VERSION#v}"
           UNAME="${{ matrix.uname }}" bash ./script/deploy_linux64.sh
 
       - name: Upload Linux ${{ matrix.name }} binaries
@@ -414,7 +420,7 @@ jobs:
             fi
           fi
           if [[ -z "$VER" ]]; then
-            VER="5.11.28.10-fork.${GITHUB_RUN_NUMBER}"
+            VER="5.11.28.11-fork.${GITHUB_RUN_NUMBER}"
           fi
           echo "INPUT_VERSION=${VER#v}" >> "$GITHUB_ENV"
           echo "SHOULD_RELEASE=${SHOULD_RELEASE}" >> "$GITHUB_ENV"

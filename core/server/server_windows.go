@@ -437,6 +437,10 @@ func validateCorePipeArgs(raw string) ([]string, error) {
 		"-admin": true,
 		"-save":  true,
 	}
+	portVal := 0
+	hasPort := false
+	addrVal := ""
+	hasAddr := false
 	for i := 1; i < len(args); i++ {
 		arg := args[i]
 		name := arg
@@ -471,10 +475,16 @@ func validateCorePipeArgs(raw string) ([]string, error) {
 					return nil, fmt.Errorf("invalid redirect pipe target for %s", name)
 				}
 			case "-address":
-				if val != "" && val != "127.0.0.1" && val != "::1" && val != "localhost" {
-					return nil, fmt.Errorf("disallowed non-loopback address %q", val)
+				addrVal = val
+				hasAddr = true
+			case "-port":
+				p, convErr := strconv.Atoi(val)
+				if convErr != nil {
+					return nil, fmt.Errorf("invalid integer for %s: %w", name, convErr)
 				}
-			case "-port", "-waitpid":
+				portVal = p
+				hasPort = true
+			case "-waitpid":
 				if _, convErr := strconv.Atoi(val); convErr != nil {
 					return nil, fmt.Errorf("invalid integer for %s: %w", name, convErr)
 				}
@@ -482,6 +492,18 @@ func validateCorePipeArgs(raw string) ([]string, error) {
 			continue
 		}
 		return nil, fmt.Errorf("disallowed argument %q", arg)
+	}
+	if hasAddr && addrVal != "" {
+		if hasPort && portVal < 0 {
+			cleanAddr := filepath.Clean(addrVal)
+			cleanTmp := filepath.Clean(os.TempDir())
+			rel, relErr := filepath.Rel(cleanTmp, cleanAddr)
+			if relErr != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) || filepath.IsAbs(rel) || !strings.HasSuffix(strings.ToLower(cleanAddr), ".sock") {
+				return nil, fmt.Errorf("disallowed UDS socket path %q", addrVal)
+			}
+		} else if addrVal != "127.0.0.1" && addrVal != "::1" && addrVal != "localhost" {
+			return nil, fmt.Errorf("disallowed non-loopback address %q", addrVal)
+		}
 	}
 	return args, nil
 }

@@ -23,9 +23,13 @@ namespace Configs {
         add_udp_over_tcp(outbound, this);
 
         if (!plugin.trimmed().isEmpty()) {
-            outbound["plugin"] = SubStrBefore(plugin, ";");
-            const auto inlineOpts = SubStrAfter(plugin, ";");
-            outbound["plugin_opts"] = !inlineOpts.isEmpty() ? inlineOpts : plugin_opts;
+            if (plugin.contains(';')) {
+                outbound["plugin"] = SubStrBefore(plugin, ";");
+                outbound["plugin_opts"] = SubStrAfter(plugin, ";");
+            } else {
+                outbound["plugin"] = plugin;
+                if (!plugin_opts.isEmpty()) outbound["plugin_opts"] = plugin_opts;
+            }
         }
 
    //     stream->BuildStreamSettingsSingBox(&outbound);

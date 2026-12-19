@@ -415,11 +415,8 @@ void MainWindow::speedtest_current_group(const QList<int>& profiles_ids,
             stopSpeedtest.store(false);
             // untagged the core would measure route.final, not the profile
             QStringList tags;
-            if (running != nullptr) {
-                if (running == nullptr) {
-                return;
-            }
-            auto profile = Configs::profileManager->GetProfile(running->id);
+            if (auto runningSnap = running; runningSnap != nullptr) {
+                auto profile = Configs::profileManager->GetProfile(runningSnap->id);
                 if (profile != nullptr && !profile->IsFullConfig()) tags << "proxy";
             }
             runSpeedTest("", true, true, tags, {}, -1,
@@ -449,7 +446,6 @@ void MainWindow::querySpeedtest(QDateTime lastProxyListUpdate, const QMap<QStrin
     {
         return;
     }
-    lastSpeedtestProxyListUpdate = lastProxyListUpdate;
     runOnUiThread([=, this]
     {
         showSpeedtestData = true;
@@ -457,8 +453,10 @@ void MainWindow::querySpeedtest(QDateTime lastProxyListUpdate, const QMap<QStrin
         auto result = currentTestResult = res->result;
         UpdateDataView();
 
-        if (result.error.empty() && !result.cancelled && 
-            lastSpeedtestProxyListUpdate.msecsTo(QDateTime::currentDateTime()) >= 500)
+        const auto now = QDateTime::currentDateTime();
+        if (result.error.empty() && !result.cancelled &&
+            (!lastSpeedtestProxyListUpdate.isValid() ||
+             lastSpeedtestProxyListUpdate.msecsTo(now) >= 500))
         {
             auto dl_speed = QString::fromUtf8(result.dl_speed.c_str());
             auto ul_speed = QString::fromUtf8(result.ul_speed.c_str());
@@ -470,7 +468,7 @@ void MainWindow::querySpeedtest(QDateTime lastProxyListUpdate, const QMap<QStrin
             if (!country.isEmpty()) profile->test_country = CountryNameToCode((country));
             profile->Save();
             refresh_proxy_list(profile->id);
-            lastSpeedtestProxyListUpdate = QDateTime::currentDateTime();
+            lastSpeedtestProxyListUpdate = now;
         }
     });
 }

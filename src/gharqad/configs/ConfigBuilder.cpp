@@ -1641,22 +1641,12 @@ skip_multiple_jobs:
       InsertTunSplitRules(routeRules, split->proxy, split->direct, split->block);
     }
 
-    auto appendDirectMatchers = [&](QJsonObject &obj) {
-      if (!directRuleSets.isEmpty()) obj["rule_set"] = directRuleSets;
-      if (!directDomains.isEmpty()) obj["domain"] = directDomains;
-      if (!directSuffixes.isEmpty()) obj["domain_suffix"] = directSuffixes;
-      if (!directKeywords.isEmpty()) obj["domain_keyword"] = directKeywords;
-      if (!directRegexes.isEmpty()) obj["domain_regex"] = directRegexes;
-    };
+    auto hasDirectDomainMatchers =
+        !directDomains.isEmpty() || !directSuffixes.isEmpty() ||
+        !directKeywords.isEmpty() || !directRegexes.isEmpty();
 
     if (!blockAll && needDirectDnsRules &&
         !dataStore->routing->direct_dns_strategy.isEmpty()) {
-      QJsonObject directResolveRule{
-          {"action", "resolve"},
-          {"server", "dns-direct"},
-          {"strategy", dataStore->routing->direct_dns_strategy},
-      };
-      appendDirectMatchers(directResolveRule);
       int resolveInsertIdx = 0;
       while (resolveInsertIdx < routeRules.size()) {
         const auto action = routeRules[resolveInsertIdx].toObject()["action"].toString();
@@ -1666,7 +1656,24 @@ skip_multiple_jobs:
           break;
         }
       }
-      routeRules.insert(resolveInsertIdx, directResolveRule);
+      auto insertDirectResolveRule = [&](const QJsonObject &matchFields) {
+        QJsonObject rule = matchFields;
+        rule["action"] = "resolve";
+        rule["server"] = "dns-direct";
+        rule["strategy"] = dataStore->routing->direct_dns_strategy;
+        routeRules.insert(resolveInsertIdx++, rule);
+      };
+      if (!directRuleSets.isEmpty()) {
+        insertDirectResolveRule(QJsonObject{{"rule_set", directRuleSets}});
+      }
+      if (hasDirectDomainMatchers) {
+        QJsonObject domMatch;
+        if (!directDomains.isEmpty()) domMatch["domain"] = directDomains;
+        if (!directSuffixes.isEmpty()) domMatch["domain_suffix"] = directSuffixes;
+        if (!directKeywords.isEmpty()) domMatch["domain_keyword"] = directKeywords;
+        if (!directRegexes.isEmpty()) domMatch["domain_regex"] = directRegexes;
+        insertDirectResolveRule(domMatch);
+      }
     }
 
     routeObj["rules"] = routeRules;
@@ -1819,30 +1826,35 @@ skip_multiple_jobs:
   const QString defaultDnsStrat =
       dataStore->routing->dns_final_out_direct ? directDnsStrat : remoteDnsStrat;
 
-  auto appendDirectDnsMatchers = [&](QJsonObject &obj) {
-    if (!directRuleSets.isEmpty()) obj["rule_set"] = directRuleSets;
-    if (!directDomains.isEmpty()) obj["domain"] = directDomains;
-    if (!directSuffixes.isEmpty()) obj["domain_suffix"] = directSuffixes;
-    if (!directKeywords.isEmpty()) obj["domain_keyword"] = directKeywords;
-    if (!directRegexes.isEmpty()) obj["domain_regex"] = directRegexes;
+  auto appendDirectDnsRule = [&](const QJsonObject &baseRule) {
+    if (!directRuleSets.isEmpty()) {
+      QJsonObject r = baseRule;
+      r["rule_set"] = directRuleSets;
+      dnsRules += r;
+    }
+    if (!directDomains.isEmpty() || !directSuffixes.isEmpty() ||
+        !directKeywords.isEmpty() || !directRegexes.isEmpty()) {
+      QJsonObject r = baseRule;
+      if (!directDomains.isEmpty()) r["domain"] = directDomains;
+      if (!directSuffixes.isEmpty()) r["domain_suffix"] = directSuffixes;
+      if (!directKeywords.isEmpty()) r["domain_keyword"] = directKeywords;
+      if (!directRegexes.isEmpty()) r["domain_regex"] = directRegexes;
+      dnsRules += r;
+    }
   };
 
   if (needDirectDnsRules && !blockAll) {
     if (directDnsStrat == "ipv4_only" || directDnsStrat == "ipv6_only") {
-      QJsonObject blockIpVerRule{
+      appendDirectDnsRule(QJsonObject{
           {"query_type", directDnsStrat == "ipv4_only" ? "AAAA" : "A"},
           {"action", "predefined"},
           {"rcode", "NOERROR"},
-      };
-      appendDirectDnsMatchers(blockIpVerRule);
-      dnsRules += blockIpVerRule;
+      });
     }
-    QJsonObject directDnsRule{
+    appendDirectDnsRule(QJsonObject{
         {"action", "route"},
         {"server", "dns-direct"},
-    };
-    appendDirectDnsMatchers(directDnsRule);
-    dnsRules += directDnsRule;
+    });
   }
 
   if (!blockAll &&

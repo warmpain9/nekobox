@@ -498,7 +498,7 @@ func (s *server) ListConnections(ctx context.Context, in *gen.EmptyReq) (*gen.Li
 	res := make([]*gen.ConnectionMetaData, 0)
 	for _, c := range connections {
 		process := ""
-		if c.Metadata.ProcessInfo != nil {
+		if c.Metadata.ProcessInfo != nil && c.Metadata.ProcessInfo.ProcessPath != "" {
 			process = filepath.Base(c.Metadata.ProcessInfo.ProcessPath)
 		}
 		r := &gen.ConnectionMetaData{

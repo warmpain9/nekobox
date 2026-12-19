@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"os/user"
+	"path/filepath"
 	"syscall"
 	"time"
 )
@@ -122,6 +123,11 @@ func restartAsAdmin(save bool) {
 	executablePath, err := os.Executable()
 	if err != nil {
 		log.Fatalf("Cannot get executable path: %v", err)
+	}
+	if appImage := os.Getenv("APPIMAGE"); appImage != "" && filepath.IsAbs(appImage) && filepath.Clean(os.Args[0]) == filepath.Clean(appImage) {
+		if info, statErr := os.Stat(appImage); statErr == nil && info.Mode().IsRegular() && (info.Mode()&0111 != 0) {
+			executablePath = filepath.Clean(appImage)
+		}
 	}
 	allowedEnv := []string{
 		"DISPLAY",

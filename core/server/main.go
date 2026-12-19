@@ -82,7 +82,7 @@ func RunCore(addr net.Addr, _debug *bool) {
 				conn.Close()
 				fmt.Printf("Core listening at %v\n", address)
 				if network == "unix" {
-					_ = os.Chmod(address, 0600)
+					_ = os.Chmod(address, 0660)
 				}
 				return
 			}
@@ -168,7 +168,10 @@ func main() {
 				case "launch-server-mode":
 					if len_os_args > 2 {
 						fmt.Printf("nekobox_core launcher mode")
-						doRun(os.Args[2])
+						if err := doRun(os.Args[2]); err != nil {
+							fmt.Fprintf(os.Stderr, "doRun failed: %v\n", err)
+							os.Exit(1)
+						}
 						return
 					}
 				case "-installer-mode":
@@ -233,12 +236,12 @@ func main() {
 
 	internal.SetRulesetCachedir(cachedir)
 
+	os.Args[0] = *_arg0
+
 	if *_admin {
 		// works on linux only
 		restartAsAdmin(*_save)
 	}
-
-	os.Args[0] = *_arg0
 
 	elevated, _ := isElevated()
 	if elevated && (*redirectError != "" || *redirectOutput != "") {

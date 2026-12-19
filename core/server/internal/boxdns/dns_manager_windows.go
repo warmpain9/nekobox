@@ -267,8 +267,11 @@ func (d *DnsManager) SetSystemDNS(ifc *control.Interface, clear bool) error {
 		d.lastIfc = nil
 		return err
 	}
-	dnsIsSet = true
-	ifcCopy := *ifc
-	d.lastIfc = &ifcCopy
-	return d.setSystemDNS(*ifc)
+	err := d.setSystemDNS(*ifc)
+	if err == nil {
+		dnsIsSet = true
+		ifcCopy := *ifc
+		d.lastIfc = &ifcCopy
+	}
+	return err
 }
