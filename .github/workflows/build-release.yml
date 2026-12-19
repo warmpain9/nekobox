@@ -18,7 +18,7 @@ on:
       build_windows_arm64:
         description: "Build Windows ARM64"
         type: boolean
-        default: true
+        default: false
         required: false
       build_linux_x64:
         description: "Build Linux x64"
@@ -50,7 +50,7 @@ jobs:
           - goarch: amd64
             enabled: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.build_windows_x64 == 'true' }}
           - goarch: arm64
-            enabled: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.build_windows_arm64 == 'true' }}
+            enabled: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.build_windows_arm64 == 'true' }}
     steps:
       - name: Checkout repository
         if: matrix.enabled
@@ -124,7 +124,7 @@ jobs:
             triplet: arm64-windows
             skip_nsis: "true"
             artifact_name: release-assets-windows-arm64
-            enabled: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.build_windows_arm64 == 'true' }}
+            enabled: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.build_windows_arm64 == 'true' }}
     env:
       ACTIONS_ALLOW_UNSECURE_COMMANDS: true
     steps:
@@ -300,18 +300,6 @@ jobs:
           fi
           echo "INPUT_VERSION=${VER#v}" >> "$GITHUB_ENV"
 
-      - name: Install Linux dependencies
-        if: matrix.enabled
-        shell: bash
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            build-essential cmake ninja-build ccache pkg-config patchelf file wget curl jq squashfs-tools \
-            thrift-compiler libthrift-dev \
-            qt6-base-dev qt6-base-private-dev qt6-tools-dev qt6-tools-dev-tools qt6-l10n-tools libqt6svg6-dev qt6-wayland \
-            libboost-filesystem-dev libssl-dev libacl1-dev libcurl4-openssl-dev libleveldb-dev libyaml-cpp-dev \
-            libx11-dev libxkbcommon-dev libgl1-mesa-dev
-
       - name: Cache Go build
         if: matrix.enabled
         id: cache-go
@@ -319,6 +307,13 @@ jobs:
         with:
           path: ./go-cache/linux-${{ matrix.goarch }}
           key: CommonCache-linux-${{ matrix.goarch }}-${{ hashFiles('script/build_go.sh', 'core/CMakeLists.txt', 'core/server/**', 'core/updater/**') }}-1.26.4
+
+      - name: Install Go build dependencies
+        if: matrix.enabled && steps.cache-go.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential cmake thrift-compiler
 
       - name: Setup Go
         if: matrix.enabled && steps.cache-go.outputs.cache-hit != 'true'
@@ -370,20 +365,30 @@ jobs:
         run: |
           curl -fLso "srslist.json" "https://github.com/qr243vbi/ruleset/raw/refs/heads/rule-set/srslist.json"
 
-      - name: Linux - Configure & Build C++
+      - name: Linux - Build C++ & Package (Void glibc container)
         if: matrix.enabled
         shell: bash
         run: |
           export INPUT_VERSION="${INPUT_VERSION#v}"
-          cmake -S . -B build -GNinja -DCMAKE_BUILD_TYPE=Release -DBUILD_GO_PARTS=OFF -DSKIP_UPDATER=OFF "-DNKR_DEFAULT_VERSION=${INPUT_VERSION}"
-          cmake --build build -j "$(nproc)"
-
-      - name: Linux - Package tar.gz & AppImage
-        if: matrix.enabled
-        shell: bash
-        run: |
-          export INPUT_VERSION="${INPUT_VERSION#v}"
-          UNAME="${{ matrix.uname }}" bash ./script/deploy_linux64.sh
+          docker run --rm \
+            -v "$PWD:/app" \
+            -v "$HOME/.cache/ccache:/root/.cache/ccache" \
+            -w /app \
+            -e INPUT_VERSION="${INPUT_VERSION}" \
+            -e UNAME="${{ matrix.uname }}" \
+            -e APPIMAGE_EXTRACT_AND_RUN=1 \
+            ghcr.io/void-linux/void-glibc:latest \
+            bash -e -c '
+              git config --global --add safe.directory /app
+              xbps-install -Syu -y
+              xbps-install -y bash cmake git ninja jq curl ccache wget sed util-linux coreutils shadow squashfs-tools \
+                qt6-base-devel qt6-svg-devel qt6-wayland qt6-base qt6-tools \
+                thrift-devel thrift openssl-devel boost-devel acl-devel libunistring-devel libcurl-devel libzstd-devel \
+                patchelf pkg-config base-devel tar xz which file yaml-cpp-devel leveldb-devel
+              cmake -S . -B build -GNinja -DCMAKE_BUILD_TYPE=Release -DBUILD_GO_PARTS=OFF -DSKIP_UPDATER=OFF "-DNKR_DEFAULT_VERSION=${INPUT_VERSION}"
+              cmake --build build -j "$(nproc)"
+              bash ./script/deploy_linux64.sh
+            '
 
       - name: Upload Linux ${{ matrix.name }} binaries
         if: matrix.enabled
@@ -397,7 +402,7 @@ jobs:
   publish-release:
     name: Publish GitHub Release
     runs-on: ubuntu-latest
-    if: always() && (needs.build-windows.result == 'success' || needs.build-windows.result == 'skipped') && (needs.build-linux.result == 'success' || needs.build-linux.result == 'skipped') && (needs.build-windows.result == 'success' || needs.build-linux.result == 'success')
+    if: always() && needs.build-windows.result != 'cancelled' && needs.build-linux.result != 'cancelled' && (needs.build-windows.result == 'success' || needs.build-linux.result == 'success')
     needs:
       - build-windows
       - build-linux
