@@ -49,7 +49,6 @@ namespace Configs {
     }
     bool TorBean::TryParseJson(const Configs::Data::Node &obj){
         entity->name = obj["tag"].toString();
-        // Do not import executable_path, extra_args, data_directory, or torrc from untrusted configs/subscriptions.
         return true;
     };
     bool TorBean::TryParseYaml(const Configs::Data::Node &obj){

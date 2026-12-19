@@ -15,7 +15,6 @@ import (
 )
 
 
-// Must stay per-box: boxes sharing one service.Registry each overwrite the previous box's MustRegister[OutboundManager].
 func newBoxContext() context.Context {
 	ctx := context.Background()
 	sudoUser := os.Getenv("SUDO_USER")
@@ -28,7 +27,6 @@ func newBoxContext() context.Context {
 			ownerGID, _ = strconv.Atoi(sudoUserObject.Gid)
 		}
 	}
-	// A setuid launch carries no SUDO_*, but the real ids are still the invoking user's; -1 on Windows falls through.
 	if ownerUID <= 0 || ownerGID <= 0 {
 		ownerUID, ownerGID = os.Getuid(), os.Getgid()
 	}

@@ -300,7 +300,7 @@ func main() {
 	runtimeDebug.SetMemoryLimit(2 * 1024 * 1024 * 1024) // 2GB
 	go func() {
 		samples := []metrics.Sample{{Name: "/memory/classes/heap/objects:bytes"}}
-		const maxHeapBytes = uint64(1536 * 1024 * 1024) // 1.5 GiB
+		const maxHeapBytes = uint64(1536 * 1024 * 1024)
 		for {
 			time.Sleep(2 * time.Second)
 			metrics.Read(samples)

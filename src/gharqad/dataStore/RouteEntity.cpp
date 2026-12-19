@@ -237,7 +237,6 @@ namespace Configs {
         if (action == "sniff")
         {
             //if (isValidStrArray(sniffers)) obj["sniffers"] = get_as_array(sniffers); TODO maybe allow customization?
-            // sing-box 1.13+ removed override_destination from sniff route rules; sniffing populates domain metadata automatically.
         }
         if (action == "resolve")
         {

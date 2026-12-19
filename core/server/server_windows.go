@@ -149,7 +149,6 @@ func AcceptWithContext(ctx context.Context, l net.Listener) (net.Conn, error) {
 }
 
 func restrictedPipeConfig() *winio.PipeConfig {
-	// Restrict named pipes to SYSTEM, Administrators, and the current user SID.
 	sddl := "D:P(A;;GA;;;SY)(A;;GA;;;BA)"
 	if tu, err := windows.GetCurrentProcessToken().GetTokenUser(); err == nil && tu != nil && tu.User.Sid != nil {
 		sddl += "(A;;GA;;;" + tu.User.Sid.String() + ")"
@@ -346,7 +345,6 @@ func askRun(args, pipePath, taskname string) error {
 		return err
 	}
 
-	// Listen on the named pipe BEFORE starting the task to avoid a pipe TOCTOU race.
 	ln, err := winio.ListenPipe(pipePath, restrictedPipeConfig())
 	if err != nil {
 		return fmt.Errorf("Error listening on pipe %s: %v\n", pipePath, err)

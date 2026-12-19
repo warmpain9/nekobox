@@ -47,7 +47,6 @@ func parseConfig(ctx context.Context, configContent []byte, modifyRulesets bool)
 }
 
 func Create(configContent []byte) (*boxbox.Box, context.CancelFunc, error) {
-	// Fresh context per call: concurrent boxes sharing one service.Registry clobber each other's OutboundManager.
 	ctx := newBoxContext()
 	options, err := parseConfig(ctx, configContent, true)
 	if err != nil {

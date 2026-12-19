@@ -239,7 +239,6 @@ func New(options Options) (*Box, error) {
 		return nil, E.Cause(err, "initialize network manager")
 	}
 	service.MustRegister[adapter.NetworkManager](ctx, networkManager)
-	// Must register after ConnectionManager: the Apple HTTP engine's proxy bridge reads it from the context when Manager.Start resolves the default client.
 	httpClientManager := httpclient.NewManager(ctx, logFactory.NewLogger("httpclient"), options.HTTPClients, routeOptions.DefaultHTTPClient)
 	service.MustRegister[adapter.HTTPClientManager](ctx, httpClientManager)
 	httpClientService := adapter.LifecycleService(httpClientManager)
@@ -253,7 +252,6 @@ func New(options Options) (*Box, error) {
 	service.MustRegisterPtr(ctx, trafficManager)
 	router.AppendTracker(trafficManager)
 	internalServices = append(internalServices, trafficManager)
-	// QueryStats reads these durable per-outbound counters from the box context.
 	trafficCounters := NewTrafficCounters(outboundManager, endpointManager)
 	service.MustRegisterPtr(ctx, trafficCounters)
 	router.AppendTracker(trafficCounters)
@@ -579,7 +577,7 @@ func (s *Box) preStart() error {
 		return E.Cause(err, "start logger")
 	}
 	s.scope.Add(s.logFactory.Close)
-	err = s.startInternalServices(adapter.StartStateInitialize) // cache-file clash-api v2ray-api
+	err = s.startInternalServices(adapter.StartStateInitialize)
 	if err != nil {
 		return err
 	}

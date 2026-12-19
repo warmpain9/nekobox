@@ -27,7 +27,7 @@ const (
 	Gb                      = 1000 * Mb
 	Mb                      = 1000 * Kb
 	Kb                      = 1000
-	maxRulesetDownloadBytes = 128 << 20 // 128 MiB
+	maxRulesetDownloadBytes = 128 << 20
 )
 
 var ruleset_cachedir string

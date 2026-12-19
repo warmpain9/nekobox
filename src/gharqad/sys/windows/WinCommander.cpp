@@ -46,8 +46,6 @@ Returns the return value of the executed command
 */
 
 QString escapeSpecialCharacters(const QString &arg) {
-    // Format argument for Windows CommandLineToArgvW (used by ShellExecuteEx).
-    // Escape double quotes and double any backslashes immediately preceding a quote or end-of-arg.
     QString out;
     out.reserve(arg.size() + 4);
     int backslashes = 0;

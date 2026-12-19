@@ -66,7 +66,6 @@ int main(int argc, char *argv[]) {
         char *clean_env[] = { "PATH=/usr/sbin:/usr/bin:/sbin:/bin", NULL };
         execve(resolvectl_path, args, clean_env);
 
-        // execve only returns if it fails
         perror("execve");
         free(args);
         return 1;

@@ -700,18 +700,17 @@ bool jsInit(
     JSValue global_obj = JS_GetGlobalObject(ctx);
 
     if (!sandboxed) {
-        // 2. Set "window" instance
         JSValue jsFactory = newJsUpdaterWindow(ctx, factory);
-        JS_SetPropertyStr(ctx, global_obj, "window", jsFactory); // Consumes jsFactory
+        JS_SetPropertyStr(ctx, global_obj, "window", jsFactory);
     }
 
     // 3. Set Constructors ("HTTPResponse" and "TextWriter")
     JSValue jsFactory = newHTTPRequestClass(ctx);
-    JS_SetPropertyStr(ctx, global_obj, "HTTPResponse", jsFactory); // Consumes jsFactory
+    JS_SetPropertyStr(ctx, global_obj, "HTTPResponse", jsFactory);
 
     if (!sandboxed) {
         jsFactory = newTextWriter(ctx);
-        JS_SetPropertyStr(ctx, global_obj, "TextWriter", jsFactory); // Consumes jsFactory
+        JS_SetPropertyStr(ctx, global_obj, "TextWriter", jsFactory);
     }
 
     // 4. Bind Global Primitive String Properties

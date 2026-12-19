@@ -14,11 +14,6 @@ import (
 
 var _ adapter.ConnectionTracker = (*TrafficCounters)(nil)
 
-// TrafficCounters counts the bytes of every routed connection per outbound tag
-// for QueryStats. Per-tag totals rebuilt from trafficcontrol.Manager lose
-// traffic: the manager keeps only a bounded history of closed connections, and
-// clears it on GC. These counters are fed by the connections themselves and
-// never expire.
 type TrafficCounters struct {
 	outbound adapter.OutboundManager
 	endpoint adapter.EndpointManager
@@ -39,9 +34,6 @@ func NewTrafficCounters(outbound adapter.OutboundManager, endpoint adapter.Endpo
 	}
 }
 
-// TakeAll stores in ups and downs the bytes of every outbound and endpoint since
-// the previous call. Idle ones are reported as zero: the GUI advances an item's
-// rate clock only when its tag is present.
 func (c *TrafficCounters) TakeAll(ups, downs map[string]int64) {
 	for _, outbound := range c.outbound.Outbounds() {
 		ups[outbound.Tag()], downs[outbound.Tag()] = 0, 0
@@ -57,9 +49,6 @@ func (c *TrafficCounters) TakeAll(ups, downs map[string]int64) {
 	}
 }
 
-// countersFor returns the counters of the matched outbound and of the selected
-// member of each group down to the outbound that carries the connection, each
-// tag once. It walks the chain the same way trafficcontrol.Manager does.
 func (c *TrafficCounters) countersFor(matchOutbound adapter.Outbound, network string) (uploads, downloads []*atomic.Int64) {
 	var next string
 	if matchOutbound != nil {
