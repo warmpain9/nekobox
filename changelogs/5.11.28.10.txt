@@ -1,0 +1,4 @@
+### v5.11.28.10
+- Fixed Windows UAC elevation (`-admin` / `-save`) crash regression where `core/server/main.go` rejected trusted `\\.\pipe\iblis_core_{stdout,stderr}_*` named pipes used by `runAdmin()`, causing the elevated core to exit immediately before registering the scheduled task.
+- Eliminated Windows named-pipe startup race in `checkTaskScheduler()` and `runAdmin()` by binding `winio.ListenPipe` synchronously before launching the elevated process, and increased the Task Scheduler pipe timeout to 15s (`server_windows.go`).
+- Fixed Linux CI build directory collision (`build-go` vs `build`) and added multi-OS/multi-arch builds: Windows x64, Windows ARM64, Linux x64, Linux ARM64.

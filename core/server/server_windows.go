@@ -159,38 +159,34 @@ func restrictedPipeConfig() *winio.PipeConfig {
 	}
 }
 
-var defaultTimeout time.Duration = 3 * time.Second
+var defaultTimeout time.Duration = 15 * time.Second
 var durableTimeout time.Duration = 15 * time.Minute
 
-func handlePipe(pipeName string, output io.Writer, wg *sync.WaitGroup, defaultTimeout time.Duration) error {
-	if wg != nil {
-		defer wg.Done()
-	}
-
-	// Listen on the named pipe using go-winio
+func startPipeListener(pipeName string, output io.Writer, wg *sync.WaitGroup, timeout time.Duration) error {
 	ln, err := winio.ListenPipe(pipeName, restrictedPipeConfig())
 	if err != nil {
-		return fmt.Errorf("Error listening on pipe %s: %v\n", pipeName, err)
+		return fmt.Errorf("Error listening on pipe %s: %v", pipeName, err)
 	}
-	defer ln.Close()
-
-	ctx, cancel := context.WithTimeout(context.Background(), defaultTimeout)
-	defer cancel()
-
-	var conn net.Conn
-	// Accept a client connection
-	conn, err = AcceptWithContext(ctx, ln) // local temps
-
-	if err != nil || conn == nil {
-		return fmt.Errorf("Accept error on %s: %v\n", pipeName, err)
+	if wg != nil {
+		wg.Add(1)
 	}
-	defer conn.Close()
+	go func() {
+		if wg != nil {
+			defer wg.Done()
+		}
+		defer ln.Close()
 
-	// Copy data from the pipe to the output writer
-	_, err = io.Copy(output, conn)
-	if err != nil {
-		return fmt.Errorf("Error copying from %s: %v\n", pipeName, err)
-	}
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
+		defer cancel()
+
+		conn, err := AcceptWithContext(ctx, ln)
+		if err != nil || conn == nil {
+			return
+		}
+		defer conn.Close()
+
+		_, _ = io.Copy(output, conn)
+	}()
 	return nil
 }
 
@@ -264,13 +260,12 @@ func checkTaskScheduler(save bool) error {
 		stdout_pipe := `\\.\pipe\iblis_task_stdout_` + randstr
 		stderr_pipe := `\\.\pipe\iblis_task_stderr_` + randstr
 
-		// Pipe for stdout
-		wg.Add(1)
-		go handlePipe(stdout_pipe, os.Stdout, &wg, defaultTimeout)
-
-		// Pipe for stderr
-		wg.Add(1)
-		go handlePipe(stderr_pipe, os.Stderr, &wg, defaultTimeout)
+		if err := startPipeListener(stdout_pipe, os.Stdout, &wg, defaultTimeout); err != nil {
+			return err
+		}
+		if err := startPipeListener(stderr_pipe, os.Stderr, &wg, defaultTimeout); err != nil {
+			return err
+		}
 
 		var pid int
 		pid = os.Getpid()
@@ -452,6 +447,9 @@ func validateCorePipeArgs(raw string) ([]string, error) {
 			eqVal = arg[idx+1:]
 			hasEq = true
 		}
+		if strings.HasPrefix(name, "--") {
+			name = name[1:]
+		}
 		if boolFlags[name] {
 			if hasEq && eqVal != "true" && eqVal != "false" {
 				return nil, fmt.Errorf("invalid boolean value for flag %s", name)
@@ -469,7 +467,7 @@ func validateCorePipeArgs(raw string) ([]string, error) {
 			}
 			switch name {
 			case "-redirect-output", "-redirect-error":
-				if !strings.HasPrefix(val, `\\.\pipe\iblis_task_`) {
+				if !isTrustedWindowsRedirectPipe(val) {
 					return nil, fmt.Errorf("invalid redirect pipe target for %s", name)
 				}
 			case "-address":
@@ -565,13 +563,12 @@ func runAdmin() (int, error) {
 
 	var wg sync.WaitGroup
 
-	// Pipe for stdout
-	wg.Add(1)
-	go handlePipe(stdout_pipe, os.Stdout, &wg, durableTimeout)
-
-	// Pipe for stderr
-	wg.Add(1)
-	go handlePipe(stderr_pipe, os.Stderr, &wg, durableTimeout)
+	if err := startPipeListener(stdout_pipe, os.Stdout, &wg, durableTimeout); err != nil {
+		return 1, err
+	}
+	if err := startPipeListener(stderr_pipe, os.Stderr, &wg, durableTimeout); err != nil {
+		return 1, err
+	}
 
 	type execRes struct {
 		ret int

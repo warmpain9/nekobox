@@ -143,7 +143,7 @@ jobs:
             VER="$(tr -d '[:space:]' < RELEASE_VERSION)"
           fi
           if [[ -z "$VER" ]]; then
-            VER="5.11.28.9-fork.${GITHUB_RUN_NUMBER}"
+            VER="5.11.28.10-fork.${GITHUB_RUN_NUMBER}"
           fi
           echo "INPUT_VERSION=${VER#v}" >> "$GITHUB_ENV"
 
@@ -294,7 +294,7 @@ jobs:
             VER="$(tr -d '[:space:]' < RELEASE_VERSION)"
           fi
           if [[ -z "$VER" ]]; then
-            VER="5.11.28.9-fork.${GITHUB_RUN_NUMBER}"
+            VER="5.11.28.10-fork.${GITHUB_RUN_NUMBER}"
           fi
           echo "INPUT_VERSION=${VER#v}" >> "$GITHUB_ENV"
 
@@ -330,7 +330,8 @@ jobs:
         shell: bash
         run: |
           export SKIP_UPDATER=OFF
-          GO_MOD_TIDY=ON GOOS=linux GOARCH=${{ matrix.goarch }} ./script/build_go.sh
+          BUILD="$PWD/build-go" GO_MOD_TIDY=ON GOOS=linux GOARCH=${{ matrix.goarch }} ./script/build_go.sh
+          rm -rf build-go
           mkdir -p "go-cache/linux-${{ matrix.goarch }}"
           cp -a "deployment/linux-${{ matrix.goarch }}/." "go-cache/linux-${{ matrix.goarch }}/"
 
@@ -413,7 +414,7 @@ jobs:
             fi
           fi
           if [[ -z "$VER" ]]; then
-            VER="5.11.28.9-fork.${GITHUB_RUN_NUMBER}"
+            VER="5.11.28.10-fork.${GITHUB_RUN_NUMBER}"
           fi
           echo "INPUT_VERSION=${VER#v}" >> "$GITHUB_ENV"
           echo "SHOULD_RELEASE=${SHOULD_RELEASE}" >> "$GITHUB_ENV"

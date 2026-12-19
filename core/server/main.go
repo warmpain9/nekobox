@@ -122,6 +122,32 @@ func RunCore(addr net.Addr, _debug *bool) {
 	}
 }
 
+func isTrustedWindowsRedirectPipe(p string) bool {
+	var suffix string
+	switch {
+	case strings.HasPrefix(p, `\\.\pipe\iblis_task_stdout_`):
+		suffix = strings.TrimPrefix(p, `\\.\pipe\iblis_task_stdout_`)
+	case strings.HasPrefix(p, `\\.\pipe\iblis_task_stderr_`):
+		suffix = strings.TrimPrefix(p, `\\.\pipe\iblis_task_stderr_`)
+	case strings.HasPrefix(p, `\\.\pipe\iblis_core_stdout_`):
+		suffix = strings.TrimPrefix(p, `\\.\pipe\iblis_core_stdout_`)
+	case strings.HasPrefix(p, `\\.\pipe\iblis_core_stderr_`):
+		suffix = strings.TrimPrefix(p, `\\.\pipe\iblis_core_stderr_`)
+	default:
+		return false
+	}
+	if len(suffix) == 0 {
+		return false
+	}
+	for i := 0; i < len(suffix); i++ {
+		c := suffix[i]
+		if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-') {
+			return false
+		}
+	}
+	return true
+}
+
 func main() {
 	skip_environment_lookup := false
 	{
@@ -217,11 +243,11 @@ func main() {
 	elevated, _ := isElevated()
 	if elevated && (*redirectError != "" || *redirectOutput != "") {
 		if runtime.GOOS == "windows" {
-			if *redirectError != "" && !strings.HasPrefix(*redirectError, `\\.\pipe\iblis_task_`) {
+			if *redirectError != "" && !isTrustedWindowsRedirectPipe(*redirectError) {
 				fmt.Fprintf(os.Stderr, "Refusing untrusted elevated error redirect target\n")
 				os.Exit(1)
 			}
-			if *redirectOutput != "" && !strings.HasPrefix(*redirectOutput, `\\.\pipe\iblis_task_`) {
+			if *redirectOutput != "" && !isTrustedWindowsRedirectPipe(*redirectOutput) {
 				fmt.Fprintf(os.Stderr, "Refusing untrusted elevated output redirect target\n")
 				os.Exit(1)
 			}
