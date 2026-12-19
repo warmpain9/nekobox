@@ -104,6 +104,7 @@ jobs:
     needs:
       - build-go-windows
     runs-on: ${{ matrix.runner }}
+    continue-on-error: ${{ matrix.target == 'arm64' }}
     strategy:
       fail-fast: false
       matrix:
@@ -259,6 +260,7 @@ jobs:
   build-linux:
     name: Build Linux ${{ matrix.name }}
     runs-on: ${{ matrix.runner }}
+    continue-on-error: ${{ matrix.target == 'arm64' }}
     strategy:
       fail-fast: false
       matrix:
@@ -439,13 +441,19 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          shopt -s nullglob
+          files=(release-assets/*)
+          if (( ${#files[@]} == 0 )); then
+            echo "No release assets built"
+            exit 1
+          fi
           TAG="v${INPUT_VERSION#v}"
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             if [ -f "changelogs/${TAG#v}.txt" ]; then
-              gh release create "$TAG" release-assets/* --target "${GITHUB_SHA}" --title "$TAG" --notes-file "changelogs/${TAG#v}.txt"
+              gh release create "$TAG" "${files[@]}" --target "${GITHUB_SHA}" --title "$TAG" --notes-file "changelogs/${TAG#v}.txt"
             else
-              gh release create "$TAG" release-assets/* --target "${GITHUB_SHA}" --title "$TAG" --notes "NekoBox Multi-OS ($TAG)"
+              gh release create "$TAG" "${files[@]}" --target "${GITHUB_SHA}" --title "$TAG" --notes "NekoBox Multi-OS ($TAG)"
             fi
           else
-            gh release upload "$TAG" release-assets/* --clobber
+            gh release upload "$TAG" "${files[@]}" --clobber
           fi
