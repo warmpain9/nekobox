@@ -59,6 +59,7 @@ nekobox_core sing-box --help
 
 ## Credits & License
 
-- Based on [qr243vbi/nekobox](https://github.com/qr243vbi/nekobox) (`5.11.28.3`)
+- Maintained by [warmpain9](https://github.com/warmpain9) with assistance from **Google Antigravity**
+- Based on [qr243vbi/nekobox](https://github.com/qr243vbi/nekobox) (`5.11.28.3`) and [MatsuriDayo/nekoray](https://github.com/MatsuriDayo/nekoray)
 - Core powered by [SagerNet/sing-box](https://github.com/SagerNet/sing-box) & [shtorm-7/sing-box-extended](https://github.com/shtorm-7/sing-box-extended)
 - Licensed under the [GNU General Public License v3.0](LICENSE)

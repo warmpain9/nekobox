@@ -59,6 +59,7 @@ nekobox_core sing-box --help
 
 ## Благодарности и лицензия
 
-- Основано на [qr243vbi/nekobox](https://github.com/qr243vbi/nekobox) (`5.11.28.3`)
+- Поддерживается [warmpain9](https://github.com/warmpain9) при участии **Google Antigravity**
+- Основано на [qr243vbi/nekobox](https://github.com/qr243vbi/nekobox) (`5.11.28.3`) и [MatsuriDayo/nekoray](https://github.com/MatsuriDayo/nekoray)
 - Ядро: [SagerNet/sing-box](https://github.com/SagerNet/sing-box) и [shtorm-7/sing-box-extended](https://github.com/shtorm-7/sing-box-extended)
 - Лицензия: [GNU General Public License v3.0](LICENSE)
