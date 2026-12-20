@@ -1,0 +1,3 @@
+### v5.11.28.12
+- Added smart IPv6/IPv4 rejection for `TUN -> Direct` (`process_path`) apps when `direct_dns_strategy` is set to `ipv4_only` (or `ipv6_only`), eliminating `dial tcp [...]: An invalid argument was supplied` errors while keeping IPv6 working through proxy outbounds.
+- Improved update checker (`check_new_release.js`) to display GitHub API errors cleanly when manually checking for updates on `warmpain9/nekobox`.

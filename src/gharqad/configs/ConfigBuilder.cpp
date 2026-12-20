@@ -988,7 +988,8 @@ static void AppendMissingRuleSet(QJsonObject &route, const QJsonObject &ruleSet)
 static void InsertTunSplitRules(QJsonArray &routeRules,
                                 const QStringList &proxyApps,
                                 const QStringList &directApps,
-                                const QStringList &blockApps) {
+                                const QStringList &blockApps,
+                                const QString &directStrategy = QString()) {
   auto normalizeProcessPaths = [](const QStringList &paths) {
     QJsonArray arr;
     for (const auto &raw : paths) {
@@ -1021,6 +1022,19 @@ static void InsertTunSplitRules(QJsonArray &routeRules,
   }
   const auto directArr = normalizeProcessPaths(directApps);
   if (!directArr.isEmpty()) {
+    if (directStrategy == "ipv4_only") {
+      routeRules.insert(
+          insertIndex++,
+          QJsonObject{{"action", "reject"},
+                      {"ip_version", 6},
+                      {"process_path", directArr}});
+    } else if (directStrategy == "ipv6_only") {
+      routeRules.insert(
+          insertIndex++,
+          QJsonObject{{"action", "reject"},
+                      {"ip_version", 4},
+                      {"process_path", directArr}});
+    }
     routeRules.insert(
         insertIndex++,
         QJsonObject{{"action", "route"},
@@ -1096,7 +1110,8 @@ static QJsonArray BuildNekoboxTunRulesForFullConfig(
 
   auto routeRules = routeChain->get_route_rules(false, false, outboundMap);
   auto split = dataStore->routing->tun_split;
-  InsertTunSplitRules(routeRules, split->proxy, split->direct, split->block);
+  InsertTunSplitRules(routeRules, split->proxy, split->direct, split->block,
+                      dataStore->routing->direct_dns_strategy);
   return routeRules;
 }
 
@@ -1638,7 +1653,8 @@ skip_multiple_jobs:
     // tun process routing
     if (dataStore->spmode_vpn && !status->forTest) {
       auto split = dataStore->routing->tun_split;
-      InsertTunSplitRules(routeRules, split->proxy, split->direct, split->block);
+      InsertTunSplitRules(routeRules, split->proxy, split->direct, split->block,
+                          dataStore->routing->direct_dns_strategy);
     }
 
     auto hasDirectDomainMatchers =

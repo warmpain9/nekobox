@@ -157,6 +157,9 @@ var resp_error;
 if (!resp.error) {
     try {
         data = JSON.parse(resp.text);
+        if (!Array.isArray(data)) {
+            resp_error = (data && data.message) ? data.message : "Unexpected GitHub API response";
+        }
     } catch (e) {
         resp_error = "Invalid JSON from GitHub";
     }
@@ -172,10 +175,7 @@ if (resp_error) {
         );
     }
 } else {
-    var array = JSON.parse(resp.text);
-    if (!Array.isArray(array)) {
-        throw new Error((array && array.message) ? array.message : "Unexpected GitHub API response");
-    }
+    var array = data;
     var bound = '';
 
     if (winget_package) {
