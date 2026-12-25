@@ -441,7 +441,7 @@ void DialogManageRoutes::on_export_route_clicked()
 
     QToolTip::showText(QCursor::pos(), "Copied!", this);
     int r = ++tooltipID;
-    QTimer::singleShot(1500, [=,this] {
+    QTimer::singleShot(1500, this, [=,this] {
         if (tooltipID != r) return;
         QToolTip::hideText();
     });

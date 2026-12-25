@@ -10,6 +10,7 @@ import (
 	"nekobox_core/gen"
 	main_sing "nekobox_core/gen/main_sing"
 	"nekobox_core/internal"
+	"nekobox_core/internal/boxdns"
 	"nekobox_core/internal/boxmain"
 	_ "nekobox_core/internal/distro/all"
 	"net"
@@ -360,5 +361,6 @@ unix_unresolve:
 	if err != nil {
 		log.Fatalf("error resolving thrift server address: %v", err)
 	}
+	boxdns.Init()
 	RunCore(addr, _debug)
 }

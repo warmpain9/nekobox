@@ -4304,22 +4304,29 @@ void MainWindow::on_resolve_selected(bool checkSelected) {
 
   if (mw_sub_updating)
     return;
-  mw_sub_updating = true;
-  auto resolve_count = std::atomic<int>(0);
-  Configs::dataStore->resolve_count = profiles.count();
-
+  QList<std::shared_ptr<Configs::ProxyEntity>> validProfiles;
   for (const auto &profileid : profiles) {
     auto profile = Configs::profileManager->GetProfile(profileid);
-    if (profile == nullptr){
-      continue;
+    if (profile != nullptr) {
+      validProfiles.append(profile);
     }
-    std::shared_ptr<Configs::AbstractBean>  beanConst = profile->unlock(profile->bean());
+  }
+  if (validProfiles.isEmpty())
+    return;
+
+  mw_sub_updating = true;
+  Configs::dataStore->resolve_count = validProfiles.count();
+
+  for (const auto &profile : validProfiles) {
+    std::shared_ptr<Configs::AbstractBean> beanConst = profile->unlock(profile->bean());
     beanConst->ResolveDomainToIP([this, beanConst] {
-      std::shared_ptr<Configs::AbstractBean>  bean = beanConst;
+      std::shared_ptr<Configs::AbstractBean> bean = beanConst;
       if (--Configs::dataStore->resolve_count != 0)
         return;
-      refresh_proxy_list();
-      mw_sub_updating = false;
+      runOnUiThread([this] {
+        refresh_proxy_list();
+        mw_sub_updating = false;
+      });
       bean.reset();
     });
   }

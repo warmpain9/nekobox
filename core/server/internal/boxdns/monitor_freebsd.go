@@ -25,4 +25,6 @@ func (m *interfaceMonitor) InterfaceAddrs(ctx context.Context, name string) ([]n
 	}
 	return i.Addrs()
 }
+func Init() {}
+
 func (m *interfaceMonitor) Close() error { return nil }

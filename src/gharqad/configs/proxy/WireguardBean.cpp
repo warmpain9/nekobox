@@ -129,6 +129,12 @@ namespace Configs {
         add_default_fields(this->entity, obj);
         auto & peers = obj["peers"];
         if (!peers.isArray() || peers.count() == 0 ) return false;
+        if (entity->serverAddress.isEmpty()) {
+            entity->serverAddress = peers[0]["address"].toString();
+        }
+        if (entity->serverPort <= 0) {
+            entity->serverPort = peers[0]["port"].toInt();
+        }
         publicKey = peers[0]["public_key"].toString();
         reserved = peers[0]["reserved"].toIntList();
         persistentKeepalive = peers[0]["persistent_keepalive_interval"].toInt();
@@ -423,6 +429,7 @@ bool WireguardBean::TryParseJsonAwg(const Configs::Data::Node &obj) {
 
     // -------------------- Peers --------------------
     auto &peersArray = obj["peers"];
+    if (!peersArray.isArray() || peersArray.count() == 0) return false;
     auto &peerObj = peersArray[0];
 
     entity->serverAddress = peerObj["address"].toString();

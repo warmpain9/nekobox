@@ -3,8 +3,10 @@
 #include <nekobox/ui/setting/shutdownoverlay.hpp>
 #include <QVBoxLayout>
 #include <QGuiApplication>
+#include <QMetaObject>
 #include <QRect>
 #include <QScreen>
+#include <QThread>
 
 
 static QRect randomRect()
@@ -51,6 +53,10 @@ void ShutdownOverlay::start() {
 }
 
 void ShutdownOverlay::finish() {
+    if (QThread::currentThread() != thread()) {
+        QMetaObject::invokeMethod(this, &ShutdownOverlay::finish, Qt::QueuedConnection);
+        return;
+    }
     timer.stop();
-    accept();   // closes dialog cleanly
+    accept();
 }

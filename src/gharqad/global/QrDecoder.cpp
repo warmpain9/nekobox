@@ -26,7 +26,10 @@ QVector<QString> QrDecoder::decode(const QImage &image)
         return result;
     }
 
-    if (quirc_resize(m_qr, image.width(), image.height()) < 0)
+    QImage gray = (image.format() == QImage::Format_Grayscale8)
+                      ? image
+                      : image.convertToFormat(QImage::Format_Grayscale8);
+    if (quirc_resize(m_qr, gray.width(), gray.height()) < 0)
     {
         return result;
     }
@@ -36,7 +39,13 @@ QVector<QString> QrDecoder::decode(const QImage &image)
     {
         return result;
     }
-    std::copy(image.constBits(), image.constBits() + image.width()*image.height(), rawImage);
+    const int w = gray.width();
+    const int h = gray.height();
+    for (int y = 0; y < h; ++y)
+    {
+        const uint8_t *line = gray.constScanLine(y);
+        std::copy(line, line + w, rawImage + y * w);
+    }
     quirc_end(m_qr);
 
     const int count = quirc_count(m_qr);

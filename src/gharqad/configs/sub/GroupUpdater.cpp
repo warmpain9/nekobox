@@ -263,6 +263,10 @@ static QJsonObject convertV2RayNToSingBox(const QJsonObject &v2rayn) {
       result["password"] = server["password"].toString();
       result["server"] = server["address"].toString();
       result["server_port"] = server["port"].toInt();
+    } else if (protocol == "trojan") {
+      result["password"] = server["password"].toString();
+      result["server"] = server["address"].toString();
+      result["server_port"] = server["port"].toInt();
     } else if (protocol == "hysteria" || protocol == "hysteria2" ||
                protocol == "tuic") {
       auto address = jsonFirstString(server, {"address", "server", "host"});
@@ -435,12 +439,15 @@ static QJsonObject convertV2RayNToSingBox(const QJsonObject &v2rayn) {
   }
 
   QJsonObject transport;
-  transport["type"] = network;
+  transport["type"] = (network == "h2") ? "http" : network;
   if (network == "ws") {
     auto ws = streamSettings["wsSettings"].toObject();
     transport["path"] = ws["path"].toString();
     auto headers = ws["headers"].toObject();
-    transport["host"] = headers["Host"].toString();
+    auto wsHost = headers["Host"].toString();
+    if (!wsHost.isEmpty()) {
+      transport["headers"] = QJsonObject{{"Host", wsHost}};
+    }
   } else if (network == "grpc") {
     auto grpc = streamSettings["grpcSettings"].toObject();
     transport["service_name"] = grpc["serviceName"].toString();

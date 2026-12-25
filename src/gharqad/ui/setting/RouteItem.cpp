@@ -10,6 +10,7 @@
 #include <nekobox/dataStore/HTTPRequestHelper.hpp>
 #include <QRadioButton>
 #include <QMenu>
+#include <QPointer>
 
 QList<QString> default_outbound_choose = {"proxy", "direct", "block"};
 
@@ -97,40 +98,38 @@ RouteItem::RouteItem(QWidget *parent, const std::shared_ptr<Configs::RoutingChai
         chain->Rules << routeItem;
     }
     connect(ui->update_manually, &QPushButton::clicked, this, [this](){
-        runOnNewThread( [this] () {
-        auto url = chain->update_url;
-        if (!url.isEmpty()) {
+        QPointer<RouteItem> self(this);
+        auto chainRef = chain;
+        auto url = chainRef ? chainRef->update_url : QString();
+        if (url.isEmpty()) return;
+        runOnNewThread([self, chainRef, url] () mutable {
             url = Configs::get_jsdelivr_link(url);
             auto response = Configs_network::NetworkRequestHelper::HttpGet(url);
             QString error = response.error;
             if (error.isEmpty() && !response.data.isEmpty()) {
                 auto array = QString2QJsonArray(response.data);
-                if (array.isEmpty()){
-                    goto label1;
+                if (!array.isEmpty()) {
+                    auto parsed = Configs::RoutingChain::parseJsonArray(array, &error);
+                    if (error.isEmpty()) {
+                        runOnUiThread([self, chainRef, parsed]{
+                            if (!self || !chainRef) return;
+                            chainRef->Rules.clear();
+                            chainRef->Rules << parsed;
+                            MessageBoxInfo(
+                                QCoreApplication::translate("MainWindow", "Update Response"),
+                                QCoreApplication::translate("MainWindow", "Updated %1 routing profiles").arg("1"));
+                        });
+                        return;
+                    }
                 }
-                auto parsed = Configs::RoutingChain::parseJsonArray(
-                      array, &error);
-                if (error.isEmpty()) {
-                    chain->Rules.clear();
-                    chain->Rules << parsed;
-
-                runOnUiThread([=,this]{
-                    MessageBoxInfo(
-                    QCoreApplication::translate("MainWindow", "Update Response"),
-                    QCoreApplication::translate("MainWindow", "Updated %1 routing profiles").arg(
-                              "1"));
-                });
-                }
-            } else {
-                label1:
-                runOnUiThread([=,this]{
-                    MessageBoxWarning(
-                        QCoreApplication::translate("MainWindow", "Update Response"),
-                        QCoreApplication::translate("MainWindow", "No routing profiles are updated")); 
-                    });
             }
-        }
-    });
+            runOnUiThread([self]{
+                if (!self) return;
+                MessageBoxWarning(
+                    QCoreApplication::translate("MainWindow", "Update Response"),
+                    QCoreApplication::translate("MainWindow", "No routing profiles are updated"));
+            });
+        });
     });
 
     ui->skip_update->setChecked( (chain->skip_update) ? Qt::Checked : Qt::Unchecked);

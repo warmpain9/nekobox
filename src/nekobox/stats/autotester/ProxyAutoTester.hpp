@@ -6,10 +6,12 @@
 #pragma once
 
 #include <QObject>
+#include <QPointer>
 #include <QTimer>
 #include <QList>
 #include <QMap>
 #include <QDateTime>
+#include <atomic>
 #include <memory>
 
 namespace Configs {
@@ -82,7 +84,8 @@ namespace Stats {
         QMap<int, int> failureCount;
         int currentTestOffset;
         int activeProxyFailureCount;
-        bool isTestingInProgress;
+        std::atomic<bool> isTestingInProgress;
+        std::atomic<bool> isHealthCheckInProgress{false};
         qint64 lastLogTime;
     };
 } // namespace Stats

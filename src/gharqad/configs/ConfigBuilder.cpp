@@ -1458,7 +1458,7 @@ void BuildConfigSingBox(const std::shared_ptr<BuildConfigStatus> &status) {
   sets = routeChain->get_direct_sites();
   for (const auto &item : sets) {
     if (item.startsWith("ruleset:")) {
-      directRuleSets << item.mid(8);
+      directRuleSets << get_rule_set_name(item.mid(8));
     }
     if (item.startsWith("domain:")) {
       directDomains << item.mid(7);
@@ -1478,7 +1478,7 @@ void BuildConfigSingBox(const std::shared_ptr<BuildConfigStatus> &status) {
   directIPraw = routeChain->get_direct_ips();
   for (const auto &item : directIPraw) {
     if (item.startsWith("ruleset:")) {
-      directIPSets << item.mid(8);
+      directIPSets << get_rule_set_name(item.mid(8));
     }
     if (item.startsWith("ip:")) {
       directIPCIDRs << item.mid(3);
@@ -1632,7 +1632,7 @@ skip_multiple_jobs:
     outboundMap[blockID] = "block";
     int suffix = 0;
     for (const auto &item : *neededOutbounds) {
-      if (item < 0)
+      if (item < 0 || outboundMap.count(item))
         continue;
       auto neededEnt = profileManager->GetProfile(item);
       if (neededEnt == nullptr) {

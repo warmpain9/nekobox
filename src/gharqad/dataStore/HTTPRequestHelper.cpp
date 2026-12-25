@@ -43,9 +43,12 @@ void Configs_network::BuildSession(const QString &url, bool sendHwid, cpr::Sessi
 
     if (useProxy && proxyStarted)
     {
-        QString host = (s->inbound_address == "::")
+        QString host = (s->inbound_address == "::" || s->inbound_address == "0.0.0.0")
             ? "127.0.0.1"
             : s->inbound_address;
+        if (host.contains(':') && !host.startsWith('[')) {
+            host = "[" + host + "]";
+        }
 
         std::string proxy =
             host.toStdString() + ":" +

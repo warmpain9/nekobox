@@ -131,54 +131,62 @@ void ProxyAutoTester::CheckActiveProxyHealth() {
         return;
     }
 
-    // Test the active proxy
-    QList<int> testIds;
-    testIds.append(activeProxyId);
+    if (isHealthCheckInProgress.exchange(true)) {
+        return;
+    }
 
-    runOnNewThread([=, this] {
+    QPointer<ProxyAutoTester> self(this);
+    auto targetUrl = getTargetUrl().toStdString();
+    auto timeoutMs = Configs::dataStore->url_test_timeout_ms;
+    bool isFull = proxy->IsFullConfig();
+
+    runOnNewThread([self, activeProxyId, proxy, targetUrl, timeoutMs, isFull] {
         libcore::TestReq req;
-        req.url = getTargetUrl().toStdString();
-        req.test_timeout_ms = Configs::dataStore->url_test_timeout_ms;
+        req.url = targetUrl;
+        req.test_timeout_ms = timeoutMs;
         req.test_current = true;
 
-        // untagged the core would measure route.final, not the profile
-        if (!proxy->IsFullConfig()) req.outbound_tags.push_back("proxy");
+        if (!isFull) req.outbound_tags.push_back("proxy");
 
         bool rpcOK;
         auto result = API::defaultClient->Test(&rpcOK, req);
 
-        if (!rpcOK || !result.has_value() || result->results.empty()) {
-            activeProxyFailureCount++;
-            logStatus(QString("Active proxy health check failed (attempt %1/%2)")
-                .arg(activeProxyFailureCount).arg(getRetryCount()));
+        runOnUiThread([self, activeProxyId, proxy, rpcOK, result] {
+            if (!self) return;
+            self->isHealthCheckInProgress.store(false);
+            if (!rpcOK || !result.has_value() || result->results.empty()) {
+                self->activeProxyFailureCount++;
+                self->logStatus(QString("Active proxy health check failed (attempt %1/%2)")
+                    .arg(self->activeProxyFailureCount).arg(self->getRetryCount()));
 
-            if (activeProxyFailureCount >= getRetryCount()) {
-                emit activeProxyFailed(activeProxyId);
-                HandleProxyFailure(activeProxyId, activeProxyFailureCount);
+                if (self->activeProxyFailureCount >= self->getRetryCount()) {
+                    emit self->activeProxyFailed(activeProxyId);
+                    self->HandleProxyFailure(activeProxyId, self->activeProxyFailureCount);
+                }
+                return;
             }
-            return;
-        }
 
-        const auto &res = result->results[0];
-        bool isHealthy = res.error.empty() && res.latency_ms > 0
-                        && res.latency_ms < getLatencyThreshold();
+            const auto &res = result->results[0];
+            bool isHealthy = res.error.empty() && res.latency_ms > 0
+                            && res.latency_ms < self->getLatencyThreshold();
 
-        if (isHealthy) {
-            activeProxyFailureCount = 0; // Reset failure count on success
-            proxy->is_working = (true);
-            proxy->last_auto_test_time = QDateTime::currentSecsSinceEpoch();
-            proxy->Save();
-        } else {
-            activeProxyFailureCount++;
-            logStatus(QString("Active proxy unhealthy: %1 (attempt %2/%3)")
-                .arg(QString::fromUtf8(res.error.c_str()))
-                .arg(activeProxyFailureCount).arg(getRetryCount()));
+            if (isHealthy) {
+                self->activeProxyFailureCount = 0;
+                proxy->is_working = (true);
+                proxy->last_auto_test_time = QDateTime::currentSecsSinceEpoch();
+                proxy->Save();
+            } else {
+                self->activeProxyFailureCount++;
+                self->logStatus(QString("Active proxy unhealthy: %1 (attempt %2/%3)")
+                    .arg(QString::fromUtf8(res.error.c_str()))
+                    .arg(self->activeProxyFailureCount).arg(self->getRetryCount()));
 
-            if (activeProxyFailureCount >= getRetryCount()) {
-                emit activeProxyFailed(activeProxyId);
-                HandleProxyFailure(activeProxyId, activeProxyFailureCount);
+                if (self->activeProxyFailureCount >= self->getRetryCount()) {
+                    emit self->activeProxyFailed(activeProxyId);
+                    self->HandleProxyFailure(activeProxyId, self->activeProxyFailureCount);
+                }
             }
-        }
+        });
     });
 }
 

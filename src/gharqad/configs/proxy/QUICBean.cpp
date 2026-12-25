@@ -277,8 +277,22 @@ bool QUICBean::TryParseYaml(const Configs::Data::Node &obj) {
     serverPorts =
         server_ports.isArray() ? server_ports.toStringList() : QStringList();
     hop_interval = obj["hop-interval"].toString();
-    uploadMbps = obj["up"].toInt();
-    downloadMbps = obj["down"].toInt();
+    auto parseMbps = [](const Data::Node &n) -> int {
+      int v = n.toInt();
+      if (v > 0) return v;
+      auto s = n.toString().trimmed();
+      int num = 0;
+      for (QChar ch : s) {
+        if (ch.isDigit()) {
+          num = num * 10 + ch.digitValue();
+        } else if (num > 0) {
+          break;
+        }
+      }
+      return num;
+    };
+    uploadMbps = parseMbps(obj["up"]);
+    downloadMbps = parseMbps(obj["down"]);
     obfsPassword = obj["obfs"].toString();
     authPayloadType = hysteria_auth_string;
     authPayload = obj["auth-str"].toString();
@@ -291,8 +305,22 @@ bool QUICBean::TryParseYaml(const Configs::Data::Node &obj) {
     serverPorts =
         server_ports.isArray() ? server_ports.toStringList() : QStringList();
     hop_interval = obj["hop-interval"].toString();
-    uploadMbps = obj["up"].toInt();
-    downloadMbps = obj["down"].toInt();
+    auto parseMbps = [](const Data::Node &n) -> int {
+      int v = n.toInt();
+      if (v > 0) return v;
+      auto s = n.toString().trimmed();
+      int num = 0;
+      for (QChar ch : s) {
+        if (ch.isDigit()) {
+          num = num * 10 + ch.digitValue();
+        } else if (num > 0) {
+          break;
+        }
+      }
+      return num;
+    };
+    uploadMbps = parseMbps(obj["up"]);
+    downloadMbps = parseMbps(obj["down"]);
     obfsPassword = obj["obfs-password"].toString();
     password = obj["password"].toString();
   } else {

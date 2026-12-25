@@ -14,6 +14,8 @@ type DnsManager struct {
 	lastIfc control.Interface
 }
 
+func Init() {}
+
 func (d *DnsManager) HandleSystemDNS(ifc *control.Interface, flag int) {
 	return
 }

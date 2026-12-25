@@ -100,9 +100,11 @@ func setGroupOwnership(programPath string, groupName string) error {
 
 // Function to set the setgid bit on the program file
 func setSetGidBit(programPath string, groupName string) error {
-	// Set the root owner to ensure the program runs with the root ownership
-	grp, _ := getGroupInfo(groupName)
-	err := syscall.Chown(programPath, 0, grp)
+	grp, err := getGroupInfo(groupName)
+	if err != nil {
+		return fmt.Errorf("failed to resolve group %s: %v", groupName, err)
+	}
+	err = syscall.Chown(programPath, 0, grp)
 	if err != nil {
 		return fmt.Errorf("failed to set setgid bit on %s: %v", programPath, err)
 	}
@@ -177,25 +179,34 @@ func checkFlags(save bool){
 
 			resolvectl := elevatedLauncherDir + elevatedLauncherFile
 			os.MkdirAll(elevatedLauncherDir, 0755)
-			file1, err := os.Create(resolvectl)
+			tmpFile, err := os.CreateTemp(elevatedLauncherDir, elevatedLauncherFile+".tmp.*")
 			if err != nil {
 				log.Fatalf("Error creating elevated file: %v", err)
 			}
-			defer file1.Close()
-
-			_, err = file1.Write(resolvectlContent)
-			if err != nil {
+			tmpPath := tmpFile.Name()
+			if _, err = tmpFile.Write(resolvectlContent); err != nil {
+				_ = tmpFile.Close()
+				_ = os.Remove(tmpPath)
 				log.Fatalf("Error writing to resolvectl file: %v", err)
+			}
+			if err = tmpFile.Close(); err != nil {
+				_ = os.Remove(tmpPath)
+				log.Fatalf("Error closing resolvectl file: %v", err)
 			}
 
 			err = ensureGroupAndSetOwnership(file, "sing-box")
 			if err != nil {
+				_ = os.Remove(tmpPath)
 				panic(err)
 			}
-			// Step 4: Set the setgid bit on the program file
-			err = setSetGidBit(resolvectl, "sing-box")
+			err = setSetGidBit(tmpPath, "sing-box")
 			if err != nil {
+				_ = os.Remove(tmpPath)
 				log.Fatalf("failed to set setgid bit: %v", err)
+			}
+			if err = os.Rename(tmpPath, resolvectl); err != nil {
+				_ = os.Remove(tmpPath)
+				log.Fatalf("Error installing resolvectl file: %v", err)
 			}
 			err = caps.SetFile(file)
 			if err != nil {
