@@ -1,3 +1,0 @@
-### v5.11.28.16
-- Build fix: use a lambda in `QMetaObject::invokeMethod` inside `ShutdownOverlay::finish()` (instead of pointer-to-member `&ShutdownOverlay::finish`, which fails to compile on Qt6 for non-slot methods).
-- Includes all v5.11.28.14 and v5.11.28.15 fixes (lazy Windows `boxdns` init, parser/config fixes, Qt thread safety, and Linux/AppImage/Wayland fixes).

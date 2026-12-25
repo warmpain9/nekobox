@@ -115,7 +115,8 @@ RouteItem::RouteItem(QWidget *parent, const std::shared_ptr<Configs::RoutingChai
                             if (!self || !chainRef) return;
                             chainRef->Rules.clear();
                             chainRef->Rules << parsed;
-                            MessageBoxInfo(
+                            QMessageBox::information(
+                                self,
                                 QCoreApplication::translate("MainWindow", "Update Response"),
                                 QCoreApplication::translate("MainWindow", "Updated %1 routing profiles").arg("1"));
                         });
@@ -125,7 +126,8 @@ RouteItem::RouteItem(QWidget *parent, const std::shared_ptr<Configs::RoutingChai
             }
             runOnUiThread([self]{
                 if (!self) return;
-                MessageBoxWarning(
+                QMessageBox::warning(
+                    self,
                     QCoreApplication::translate("MainWindow", "Update Response"),
                     QCoreApplication::translate("MainWindow", "No routing profiles are updated"));
             });
