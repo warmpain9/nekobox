@@ -54,7 +54,7 @@ void ShutdownOverlay::start() {
 
 void ShutdownOverlay::finish() {
     if (QThread::currentThread() != thread()) {
-        QMetaObject::invokeMethod(this, &ShutdownOverlay::finish, Qt::QueuedConnection);
+        QMetaObject::invokeMethod(this, [this]() { finish(); }, Qt::QueuedConnection);
         return;
     }
     timer.stop();
