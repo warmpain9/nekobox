@@ -134,7 +134,6 @@ func BatchURLTest(ctx context.Context, i *boxbox.Box, outboundTags []string, url
 			}
 			resAccess.Unlock()
 		default:
-			time.Sleep(2 * time.Millisecond) // don't spawn goroutines too quickly
 			select {
 			case limiter <- struct{}{}:
 			case <-ctx.Done():
@@ -149,6 +148,7 @@ func BatchURLTest(ctx context.Context, i *boxbox.Box, outboundTags []string, url
 			}
 			go func(t string) {
 				defer wg.Done()
+				defer func() { <-limiter }()
 				outbound, found := outbounds.Outbound(t)
 				if !found {
 					resAccess.Lock()
@@ -159,11 +159,9 @@ func BatchURLTest(ctx context.Context, i *boxbox.Box, outboundTags []string, url
 					resMap[t] = u
 					URLReporter.AddResult(u)
 					resAccess.Unlock()
-					<-limiter
 					return
 				}
 				tr := &http.Transport{
-					DisableKeepAlives: true,
 					DialContext: func(dialCtx context.Context, network string, addr string) (net.Conn, error) {
 						return outbound.DialContext(dialCtx, "tcp", metadata.ParseSocksaddr(addr))
 					},
@@ -173,15 +171,27 @@ func BatchURLTest(ctx context.Context, i *boxbox.Box, outboundTags []string, url
 					Transport: tr,
 					Timeout:   timeout,
 				}
-				// to properly measure muxed configs, let's do the test twice
 				if twice {
 					req, err := http.NewRequestWithContext(ctx, "HEAD", url, nil)
-					if err == nil {
-						resp, err := client.Do(req)
-						if err == nil {
-							resp.Body.Close()
-						}
+					if err != nil {
+						resAccess.Lock()
+						u := &URLTestResult{Tag: t, Error: err}
+						resMap[t] = u
+						URLReporter.AddResult(u)
+						resAccess.Unlock()
+						return
 					}
+					resp, err := client.Do(req)
+					if err != nil {
+						resAccess.Lock()
+						u := &URLTestResult{Tag: t, Error: err}
+						resMap[t] = u
+						URLReporter.AddResult(u)
+						resAccess.Unlock()
+						return
+					}
+					_, _ = io.Copy(io.Discard, resp.Body)
+					_ = resp.Body.Close()
 				}
 				duration, err := urlTest(ctx, client, url)
 				resAccess.Lock()
@@ -193,7 +203,6 @@ func BatchURLTest(ctx context.Context, i *boxbox.Box, outboundTags []string, url
 				resMap[t] = u
 				URLReporter.AddResult(u)
 				resAccess.Unlock()
-				<-limiter
 			}(tag)
 		}
 	}
@@ -258,7 +267,11 @@ loop_tags:
 
 		var err error
 		if countryOnly {
-			queuer <- struct{}{}
+			select {
+			case queuer <- struct{}{}:
+			case <-ctx.Done():
+				break loop_tags
+			}
 			wg.Add(1)
 			go func(res *SpeedTestResult, outbound adapter.Outbound) {
 				defer func() { <-queuer }()
@@ -420,6 +433,7 @@ func countryTest(ctx context.Context, dialer func(ctx context.Context, network s
 	if err != nil {
 		return err
 	}
+	defer srv.Context.CloseIdleConnections()
 	res.ServerName = srv.Name
 	res.ServerCountry = srv.Country
 	res.Latency = int32(srv.Latency.Milliseconds())
@@ -427,10 +441,14 @@ func countryTest(ctx context.Context, dialer func(ctx context.Context, network s
 }
 
 func speedTestWithDialer(ctx context.Context, dialer func(ctx context.Context, network string, address string) (net.Conn, error), res *SpeedTestResult, testDl, testUl bool, timeout time.Duration) error {
+	if timeout <= 0 {
+		timeout = 15 * time.Second
+	}
 	srv, err := getSpeedtestServer(ctx, dialer)
 	if err != nil {
 		return err
 	}
+	defer srv.Context.CloseIdleConnections()
 	res.ServerName = srv.Name
 	res.ServerCountry = srv.Country
 
@@ -544,7 +562,6 @@ func BatchIPTest(ctx context.Context, i *boxbox.Box, outboundTags []string, maxC
 			}
 			resAccess.Unlock()
 		default:
-			time.Sleep(2 * time.Millisecond) // don't spawn goroutines too quickly
 			select {
 			case limiter <- struct{}{}:
 			case <-ctx.Done():
@@ -558,6 +575,7 @@ func BatchIPTest(ctx context.Context, i *boxbox.Box, outboundTags []string, maxC
 			}
 			go func(t string) {
 				defer wg.Done()
+				defer func() { <-limiter }()
 				outbound, found := outbounds.Outbound(t)
 				if !found {
 					resAccess.Lock()
@@ -568,7 +586,6 @@ func BatchIPTest(ctx context.Context, i *boxbox.Box, outboundTags []string, maxC
 					resMap[t] = u
 					IPReporter.AddResult(u)
 					resAccess.Unlock()
-					<-limiter
 					return
 				}
 				tr := &http.Transport{
@@ -592,7 +609,6 @@ func BatchIPTest(ctx context.Context, i *boxbox.Box, outboundTags []string, maxC
 				resMap[t] = u
 				IPReporter.AddResult(u)
 				resAccess.Unlock()
-				<-limiter
 			}(tag)
 		}
 	}
@@ -617,6 +633,9 @@ func ipTest(ctx context.Context, client *http.Client) (IPInfo, error) {
 		return res, err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return res, fmt.Errorf("unexpected HTTP status %d", resp.StatusCode)
+	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
 		return res, err

@@ -269,9 +269,10 @@ void DialogManageRoutes::GenerateWarpConfig(
     warp_button->setText(tr("Getting keypair..."));
     bool ok;
     auto keyPair = API::defaultClient->GenWgKeyPair(&ok);
-    if (!ok) {
-        runOnUiThread([context, keyPair] {
-            QMessageBox::warning(context, tr("Failed to get key pair"), keyPair->error.c_str());
+    if (!ok || !keyPair.has_value()) {
+        QString errMsg = keyPair.has_value() ? QString::fromStdString(keyPair->error) : tr("RPC failed");
+        runOnUiThread([context, errMsg] {
+            QMessageBox::warning(context, tr("Failed to get key pair"), errMsg);
         });
         warp_button->setText(originalText);
         return;

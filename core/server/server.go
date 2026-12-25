@@ -255,13 +255,8 @@ func (s *server) Stop(ctx context.Context, in *gen.EmptyReq) (*gen.ErrorResp, er
 		return out, err
 	}
 
-	//	if needUnsetDNS {
-	//		needUnsetDNS = false
-	//		err := sys.SetSystemDNS("Empty", boxInstance.Network().InterfaceMonitor())
-	//		if err != nil {
-	//			log.Println("Failed to unset system DNS:", err)
-	//		}
-	//	}
+	resetTestCtx()
+
 	if internal.InstanceCancel != nil {
 		internal.BoxInstance.CloseWithTimeout(internal.InstanceCancel, time.Second*2, log.Println)
 	} else {

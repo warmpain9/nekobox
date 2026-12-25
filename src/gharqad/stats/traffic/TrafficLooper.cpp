@@ -142,27 +142,40 @@ void TrafficLooper::Loop() {
       }
     }
 
-    // do update
     loop_mutex.lock();
 
     UpdateAll();
 
+    bool hasProxy = (proxy != nullptr && direct != nullptr);
+    QString statusText;
+    long long proxyDown = 0, proxyUp = 0, directDown = 0, directUp = 0;
+    if (hasProxy) {
+      statusText = QObject::tr("Proxy: ⚡%1 📦%3\nDirect: ⚡%2 📦%4")
+                       .arg(proxy->DisplaySpeed(), direct->DisplaySpeed(),
+                            proxy->DisplayTraffic(), direct->DisplayTraffic());
+      proxyDown = proxy->downlink_rate;
+      proxyUp = proxy->uplink_rate;
+      directDown = direct->downlink_rate;
+      directUp = direct->uplink_rate;
+    }
+    QList<int> itemIds;
+    for (const auto &item : items) {
+      if (item != nullptr && item->id >= 0) {
+        itemIds.append(item->id);
+      }
+    }
+
     loop_mutex.unlock();
 
-    // post to UI
-    runOnUiThread([=, this] {
+    runOnUiThread([hasProxy, statusText, proxyDown, proxyUp, directDown, directUp, itemIds] {
       auto m = GetMainWindow();
-      if (proxy != nullptr) {
-        m->refresh_status(
-            QObject::tr("Proxy: ⚡%1 📦%3\nDirect: ⚡%2 📦%4")
-                .arg(proxy->DisplaySpeed(), direct->DisplaySpeed(), proxy->DisplayTraffic(), direct->DisplayTraffic()));
-        m->update_traffic_graph(proxy->downlink_rate, proxy->uplink_rate,
-                                direct->downlink_rate, direct->uplink_rate);
+      if (m == nullptr) return;
+      if (hasProxy) {
+        m->refresh_status(statusText);
+        m->update_traffic_graph(proxyDown, proxyUp, directDown, directUp);
       }
-      for (const auto &item : items) {
-        if (item->id < 0)
-          continue;
-        m->refresh_proxy_list(item->id);
+      for (int id : itemIds) {
+        m->refresh_proxy_list(id);
       }
     });
   }

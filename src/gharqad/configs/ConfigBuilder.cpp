@@ -87,6 +87,16 @@ static void NormalizeFullConfigDnsForRuntime(QJsonObject &config) {
   auto dns = config["dns"].toObject();
   auto servers = dns["servers"].toArray();
   QJsonArray cleanServers;
+  QString proxyDetour = "proxy";
+  for (const auto &obRef : config["outbounds"].toArray()) {
+    auto ob = obRef.toObject();
+    auto obType = ob["type"].toString();
+    auto obTag = ob["tag"].toString();
+    if (!obTag.isEmpty() && obType != "direct" && obType != "block" && obType != "dns") {
+      proxyDetour = obTag;
+      break;
+    }
+  }
   QString firstDnsTag;
   auto remoteDnsAddress = dataStore->routing->remote_dns;
   if (remoteDnsAddress.isEmpty() || remoteDnsAddress.startsWith("local") ||
@@ -115,7 +125,7 @@ static void NormalizeFullConfigDnsForRuntime(QJsonObject &config) {
     } else {
       server = BuildDnsObject(remoteDnsAddress, true);
       server["tag"] = tag;
-      server["detour"] = "proxy";
+      server["detour"] = proxyDetour;
       if (!IsIpAddress(server["server"].toString())) {
         server["domain_resolver"] = "dns-local";
       }
@@ -1716,18 +1726,20 @@ skip_multiple_jobs:
     }
 
     auto ruleSetArray = QJsonArray();
-    for (const auto &item : *neededRuleSets) {
+    QSet<QString> seenRuleSetTags;
+    auto appendRuleSetUnique = [&](const QString &item) {
       auto json_object = get_rule_set_json(item);
-      if (!json_object.isEmpty()) {
-        ruleSetArray += json_object;
-      }
+      if (json_object.isEmpty()) return;
+      auto tag = json_object["tag"].toString();
+      if (!tag.isEmpty() && seenRuleSetTags.contains(tag)) return;
+      if (!tag.isEmpty()) seenRuleSetTags.insert(tag);
+      ruleSetArray += json_object;
+    };
+    for (const auto &item : *neededRuleSets) {
+      appendRuleSetUnique(item);
     }
     if (dataStore->adblock_enable && !blockAll) {
-      QString item = "nekobox-adblocksingbox";
-      auto json_object = get_rule_set_json(item);
-      if (!json_object.isEmpty()) {
-        ruleSetArray += json_object;
-      }
+      appendRuleSetUnique("nekobox-adblocksingbox");
     }
     routeObj["rule_set"] = ruleSetArray;
   }

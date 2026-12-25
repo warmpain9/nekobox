@@ -13,12 +13,6 @@ import (
 )
 
 func Updater(updatePackagePath string, verbose bool) {
-	pre_cleanup := func() {
-		os.RemoveAll("./usr")
-		os.RemoveAll("./nekobox_update")
-	}
-
-	// find update package
 	if !Exist(updatePackagePath) {
 		log.Fatalln("no update")
 	}
@@ -28,34 +22,32 @@ func Updater(updatePackagePath string, verbose bool) {
 	if err != nil {
 		log.Fatalln(err)
 	}
-	// extract update package
+	os.RemoveAll("./nekobox_update")
 	if strings.HasSuffix(updatePackagePath, ".zip") {
-		pre_cleanup()
 		f, err := os.Open(updatePackagePath)
 		if err != nil {
 			log.Fatalln(err.Error())
 		}
 		err = extract.Zip(context.Background(), f, dir+string(os.PathSeparator)+"nekobox_update", nil)
+		f.Close()
 		if err != nil {
 			log.Fatalln(err.Error())
 		}
-		f.Close()
 	} else if strings.HasSuffix(updatePackagePath, ".tar.gz") || strings.HasSuffix(updatePackagePath, ".tgz") {
-		pre_cleanup()
 		f, err := os.Open(updatePackagePath)
 		if err != nil {
 			log.Fatalln(err.Error())
 		}
 		err = extract.Gz(context.Background(), f, dir+string(os.PathSeparator)+"nekobox_update", nil)
+		f.Close()
 		if err != nil {
 			log.Fatalln(err.Error())
 		}
-		f.Close()
 	} else {
 		log.Fatalln("unsupported update package format:", updatePackagePath)
 	}
 
-	// remove old file
+	os.RemoveAll("./usr")
 
 	// update move
 	err = Mv("./nekobox_update/nekobox", "./")

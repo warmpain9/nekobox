@@ -772,11 +772,16 @@ bool MyTableModel::setFilterEnabled(bool filter){
 
 void MyTableModel::refresh(){
     if (this->count() != this->old_count){
+        this->old_count = this->count();
         this->beginResetModel();
         this->endResetModel();
+        filter->refresh();
+        this->m_view->doItemsLayout();
+    } else if (this->count() > 0) {
+        emit this->dataChanged(
+            this->index(0, 0),
+            this->index(this->count() - 1, this->columnCount() - 1));
     }
-    filter->refresh();
-    this->m_view->doItemsLayout();
 }
 
 void FilterHeader::refresh(){

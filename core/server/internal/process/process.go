@@ -5,6 +5,7 @@ import (
 	"github.com/sagernet/sing/common/atomic"
 	"os/exec"
 	"sync"
+	"time"
 )
 
 type Process struct {
@@ -13,6 +14,7 @@ type Process struct {
 	args    []string
 	noOut   bool
 	cmd     *exec.Cmd
+	done    chan struct{}
 	stopped atomic.Bool
 }
 
@@ -32,11 +34,14 @@ func (p *Process) Start() error {
 		p.mu.Unlock()
 		return err
 	}
+	done := make(chan struct{})
 	p.cmd = cmd
+	p.done = done
 	p.stopped.Store(false)
 	p.mu.Unlock()
 
 	go func() {
+		defer close(done)
 		fmt.Println(p.path, ":", "process started, waiting for it to end")
 		_ = cmd.Wait()
 		if !p.stopped.Load() {
@@ -51,9 +56,17 @@ func (p *Process) Stop() {
 		return
 	}
 	p.mu.Lock()
-	defer p.mu.Unlock()
 	p.stopped.Store(true)
-	if p.cmd != nil && p.cmd.Process != nil {
-		_ = p.cmd.Process.Kill()
+	cmd := p.cmd
+	done := p.done
+	p.mu.Unlock()
+	if cmd != nil && cmd.Process != nil {
+		_ = cmd.Process.Kill()
+	}
+	if done != nil {
+		select {
+		case <-done:
+		case <-time.After(2 * time.Second):
+		}
 	}
 }

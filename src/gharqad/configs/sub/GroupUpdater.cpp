@@ -17,9 +17,9 @@ namespace Subscription {
 GroupUpdater *groupUpdater = new GroupUpdater;
 
 void RawUpdater_FixEnt(const std::shared_ptr<Configs::ProxyEntity> &ent) {
-  auto bean = ent->unlock(ent->bean());
   if (ent == nullptr)
     return;
+  auto bean = ent->unlock(ent->bean());
   auto stream = Configs::GetStreamSettings(bean.get());
   if (stream == nullptr)
     return;
@@ -911,6 +911,8 @@ parse_json:
     } else {
       goto ret_loop;
     }
+    AddProxy(ent);
+    goto ret_loop;
   }
 
   if (str.startsWith("//") || str.startsWith("#") || str.length() < 2) {

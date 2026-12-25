@@ -314,13 +314,19 @@ bool QUICBean::TryParseLink(const QString &link) {
     if (!url.errorString().startsWith("Invalid port"))
       return false;
     entity->serverPort = 0;
-    serverPorts =
-        QString::fromStdString(
-            URLParser::Parse((link.split("?")[0] + "/").toStdString()).port)
-            .split(",");
+    auto rawPort = QString::fromStdString(
+        URLParser::Parse((link.split("?")[0] + "/").toStdString()).port);
+    serverPorts = rawPort.split(",");
     for (int i = 0; i < serverPorts.size(); i++) {
       serverPorts[i].replace("-", ":");
     }
+    if (!rawPort.isEmpty()) {
+      QString sanitized = link;
+      sanitized.replace(":" + rawPort, ":443");
+      url = QUrl(sanitized);
+    }
+    if (!url.isValid())
+      return false;
   }
   auto query = QUrlQuery(url.query());
 

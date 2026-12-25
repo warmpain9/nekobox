@@ -1,6 +1,7 @@
 #include <nekobox/dataStore/Group.hpp>
 #include <nekobox/dataStore/DatabaseRocksDB.hpp>
 #include <QFile>
+#include <mutex>
 #include <nekobox/dataStore/ProxyEntity.hpp>
 #include <nekobox/dataStore/Utils.hpp>
 #include <nekobox/configs/proxy/AbstractBean.hpp>
@@ -32,6 +33,7 @@ namespace Configs
     }
 
 
+    std::mutex weakExtraMutex;
     std::map<int, std::weak_ptr<GroupExtra>> weakExtraMap;
 
     static std::shared_ptr<GroupExtra> getExtra(int id){
@@ -39,16 +41,20 @@ namespace Configs
             return nullptr;
         }
         std::shared_ptr<GroupExtra> extr = nullptr;
-        auto iter = weakExtraMap.find(id);
-        if (iter != weakExtraMap.end()){
-            extr = iter->second.lock();
+        {
+            std::lock_guard<std::mutex> lock(weakExtraMutex);
+            auto iter = weakExtraMap.find(id);
+            if (iter != weakExtraMap.end()){
+                extr = iter->second.lock();
+            }
         }
         if (extr == nullptr){
             extr = std::make_shared<GroupExtra>();
             extr->id = id;
             extr->save_before_destroy(true);
             extr->Load();
-            weakExtraMap.emplace(id, extr);
+            std::lock_guard<std::mutex> lock(weakExtraMutex);
+            weakExtraMap[id] = extr;
         }
         return extr;
     }
@@ -71,7 +77,10 @@ namespace Configs
         return getExtraUnlocked(ent->id);
     };
     GroupExtra::~GroupExtra(){
-        weakExtraMap.erase(this->id);
+        {
+            std::lock_guard<std::mutex> lock(weakExtraMutex);
+            weakExtraMap.erase(this->id);
+        }
         if (this->save_before_destroy()){
             this->Save();
         }

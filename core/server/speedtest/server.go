@@ -287,7 +287,7 @@ func (s *Speedtest) FetchServerListContext(ctx context.Context) (Servers, error)
 
 	// ping once
 	var wg sync.WaitGroup
-	pCtx, fc := context.WithTimeout(context.Background(), time.Second*4)
+	pCtx, fc := context.WithTimeout(ctx, time.Second*4)
 	dbg.Println("Echo each server...")
 	for _, server := range servers {
 		wg.Add(1)

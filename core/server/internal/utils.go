@@ -112,6 +112,7 @@ func BoxCreateHttpClient(instance *boxbox.Box) *http.Client {
 	client := &http.Client{
 		Timeout: 30 * time.Second,
 		Transport: &http.Transport{
+			DisableKeepAlives: true,
 			DialContext: func(ctx context.Context, network string, addr string) (net.Conn, error) {
 				return outbound.DialContext(ctx, "tcp", metadata.ParseSocksaddr(addr))
 			},
@@ -133,6 +134,7 @@ func DownloadFile(originalURL, targetPath string, use_default_outbound bool) err
 	if client == nil {
 		client = &http.Client{Timeout: 30 * time.Second}
 	}
+	defer client.CloseIdleConnections()
 
 	parsedURL, err := url.Parse(originalURL)
 	if err != nil {
@@ -316,21 +318,30 @@ func ClearRulesets() {
 }
 
 func ModifyRulesets(opt *option.Options) {
-	if ruleset_cachedir == "" {
+	if ruleset_cachedir == "" || opt.Route == nil {
 		return
 	}
-	if opt.Route != nil {
-		for u, i := range opt.Route.RuleSet {
-			if i.Type == C.RuleSetTypeRemote {
-				cached := cacheRuleSet(i)
-				if cached.LocalOptions.Path != "" {
-					opt.Route.RuleSet[u] = cached
-				} else {
-					log.Printf("Warning: keeping remote ruleset %v (%s) after cache download failure", i.Tag, i.RemoteOptions.URL)
-				}
-			}
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, 4)
+	for idx := range opt.Route.RuleSet {
+		rs := opt.Route.RuleSet[idx]
+		if rs.Type != C.RuleSetTypeRemote {
+			continue
 		}
+		wg.Add(1)
+		sem <- struct{}{}
+		go func(u int, i option.RuleSet) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			cached := cacheRuleSet(i)
+			if cached.LocalOptions.Path != "" {
+				opt.Route.RuleSet[u] = cached
+			} else {
+				log.Printf("Warning: keeping remote ruleset %v (%s) after cache download failure", i.Tag, i.RemoteOptions.URL)
+			}
+		}(idx, rs)
 	}
+	wg.Wait()
 }
 
 func GetRulesetCachedir() string {

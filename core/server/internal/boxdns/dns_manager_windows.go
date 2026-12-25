@@ -151,9 +151,15 @@ func (d *DnsManager) restoreSystemDNS(ifx control.Interface) error {
 	newDnsServers := make([]netip.Addr, 0)
 	wasSet := false
 	for _, server := range dnsServers {
+		if !server.Is4() {
+			continue
+		}
 		if server.String() == setMarkAddr || server.String() == dhcpMarkAddr {
 			isDhcp = server.String() == dhcpMarkAddr
 			wasSet = true
+			continue
+		}
+		if server.String() == localAddr {
 			continue
 		}
 		newDnsServers = append(newDnsServers, server)
@@ -162,10 +168,6 @@ func (d *DnsManager) restoreSystemDNS(ifx control.Interface) error {
 	if !wasSet {
 		log.Println("[restoreSystemDNS] no action needed")
 		return nil
-	}
-
-	if len(newDnsServers) > 0 && newDnsServers[0].String() == localAddr {
-		newDnsServers = newDnsServers[1:]
 	}
 
 	if isDhcp {
@@ -200,15 +202,18 @@ func (d *DnsManager) setSystemDNS(ifx control.Interface) error {
 	wasDHCP := false
 	newDnsServers := make([]netip.Addr, 0)
 	for _, server := range dnsServers {
+		if !server.Is4() {
+			continue
+		}
 		if server.String() == setMarkAddr || server.String() == dhcpMarkAddr {
 			wasSet = true
 			wasDHCP = server.String() == dhcpMarkAddr
 			continue
 		}
+		if server.String() == localAddr {
+			continue
+		}
 		newDnsServers = append(newDnsServers, server)
-	}
-	if wasSet && len(newDnsServers) > 0 && newDnsServers[0].String() == localAddr {
-		newDnsServers = newDnsServers[1:]
 	}
 	serverAddr, _ := netip.ParseAddr(localAddr)
 	newDnsServers = append([]netip.Addr{serverAddr}, newDnsServers...)
@@ -216,6 +221,9 @@ func (d *DnsManager) setSystemDNS(ifx control.Interface) error {
 	dhcp, err := d.isIfcDNSDhcp(ifx)
 	if err != nil {
 		log.Println("[setSystemDNS] failed to determine whether ifc DNS is dhcp:", err)
+		if !wasSet {
+			return err
+		}
 	}
 	if dhcp || wasDHCP {
 		markAddr, _ := netip.ParseAddr(dhcpMarkAddr)

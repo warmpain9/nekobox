@@ -142,7 +142,11 @@ QString sanitizeLog(const QStringView &raw) {
 }
 
 void runOnNewThread(const std::function<void()> &callback) {
-  createQThread(callback)->start();
+  auto *t = createQThread(callback);
+  if (qApp != nullptr && t->thread() != qApp->thread()) {
+    t->moveToThread(qApp->thread());
+  }
+  t->start();
 }
 
 void runOnThread(const std::function<void()> &callback, QObject *parent) {
@@ -154,7 +158,8 @@ void runOnThread(const std::function<void()> &callback, QObject *parent) {
     timer->moveToThread(thread);
   }
   timer->setSingleShot(true);
-  QObject::connect(timer, &QTimer::timeout, [=]() {
+  QObject::connect(parent, &QObject::destroyed, timer, &QObject::deleteLater);
+  QObject::connect(timer, &QTimer::timeout, parent, [=]() {
     callback();
     timer->deleteLater();
   });

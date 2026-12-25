@@ -202,7 +202,9 @@ func (td *TestDirection) Start(ctx context.Context, cancel context.CancelFunc, m
 	dbg.Printf("mainN: %d\n", mainN)
 	dbg.Printf("auxN: %d\n", auxN)
 	wg := sync.WaitGroup{}
+	td.manager.runningRW.Lock()
 	td.manager.running = true
+	td.manager.runningRW.Unlock()
 	stopCapture := td.rateCapture()
 
 	// refresh once function
@@ -230,7 +232,8 @@ func (td *TestDirection) Start(ctx context.Context, cancel context.CancelFunc, m
 		}
 	}()
 
-	time.AfterFunc(td.manager.captureTime, td.closeFunc)
+	captureTimer := time.AfterFunc(td.manager.captureTime, td.closeFunc)
+	defer captureTimer.Stop()
 	for i := 0; i < mainN; i++ {
 		wg.Add(1)
 		go func() {
@@ -278,7 +281,10 @@ func (td *TestDirection) rateCapture() chan bool {
 	ticker := time.NewTicker(td.manager.rateCaptureFrequency)
 	var prevTotalDataVolume int64 = 0
 	stopCapture := make(chan bool)
-	td.welford = internal.NewWelford(5*time.Second, td.manager.rateCaptureFrequency)
+	w := internal.NewWelford(5*time.Second, td.manager.rateCaptureFrequency)
+	td.manager.Lock()
+	td.welford = w
+	td.manager.Unlock()
 	sTime := time.Now()
 	go func(t *time.Ticker) {
 		defer t.Stop()
@@ -371,8 +377,11 @@ func (dm *DataManager) GetAvgDownloadRate() float64 {
 }
 
 func (dm *DataManager) GetEWMADownloadRate() float64 {
-	if dm.download.welford != nil {
-		return dm.download.welford.EWMA()
+	dm.Lock()
+	w := dm.download.welford
+	dm.Unlock()
+	if w != nil {
+		return w.EWMA()
 	}
 	return 0
 }
@@ -383,8 +392,11 @@ func (dm *DataManager) GetAvgUploadRate() float64 {
 }
 
 func (dm *DataManager) GetEWMAUploadRate() float64 {
-	if dm.upload.welford != nil {
-		return dm.upload.welford.EWMA()
+	dm.Lock()
+	w := dm.upload.welford
+	dm.Unlock()
+	if w != nil {
+		return w.EWMA()
 	}
 	return 0
 }

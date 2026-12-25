@@ -199,11 +199,11 @@ DialogAppSettings::DialogAppSettings(QWidget *parent)
   this->setWindowTitle(QObject::tr("Application Rules"));
 
   proxy_list = new QStringListModel(
-      normalizeAppPaths(Configs::dataStore->routing->tun_split->proxy));
+      normalizeAppPaths(Configs::dataStore->routing->tun_split->proxy), this);
   direct_list = new QStringListModel(
-      normalizeAppPaths(Configs::dataStore->routing->tun_split->direct));
+      normalizeAppPaths(Configs::dataStore->routing->tun_split->direct), this);
   block_list = new QStringListModel(
-      normalizeAppPaths(Configs::dataStore->routing->tun_split->block));
+      normalizeAppPaths(Configs::dataStore->routing->tun_split->block), this);
 
   ui->proxy_tun_apps->setModel(proxy_list);
   ui->proxy_tun_apps->setSelectionMode(QAbstractItemView::ExtendedSelection);
@@ -214,7 +214,7 @@ DialogAppSettings::DialogAppSettings(QWidget *parent)
 };
 
 DialogAppSettings::~DialogAppSettings() {
-
+  delete ui;
 };
 
 void DialogVPNSettings::on_exclude_cidrs_clicked() {

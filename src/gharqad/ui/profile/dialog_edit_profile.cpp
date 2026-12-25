@@ -760,7 +760,7 @@ void DialogEditProfile::on_certificate_edit_clicked() {
 void DialogEditProfile::on_ech_config_edit_clicked() {
   bool ok;
   auto txt = QInputDialog::getMultiLineText(this, tr("ECH Config"), "",
-                                            CACHE.certificate, &ok);
+                                            CACHE.ech_config, &ok);
   if (ok) {
     CACHE.ech_config = txt;
     editor_cache_updated_impl();

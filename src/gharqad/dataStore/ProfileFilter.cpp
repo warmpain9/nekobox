@@ -33,17 +33,28 @@ bool ProfileFilterKey::operator<(const ProfileFilterKey &other) const noexcept
 {
   bool this_key_nullptr = key == nullptr;
   bool other_key_nullptr = other.key == nullptr;
-  if (other_key_nullptr){
+  if (this_key_nullptr != other_key_nullptr) {
+    return this_key_nullptr;
+  }
+  if (this_key_nullptr) {
     return false;
   }
-    return (this_key_nullptr)
-        || key->type < other.key->type
-        || key->serverAddress < other.key->serverAddress
-        || key->serverPort < other.key->serverPort
-        || ( this->skip_compare_beans && !other.skip_compare_beans )
-        || (     (!other.skip_compare_beans) 
-              && (!this->skip_compare_beans) 
-              && key->compare(other.key.get(), {"c_cfg", "c_out"}) < 0 );
+  if (key->type != other.key->type) {
+    return key->type < other.key->type;
+  }
+  if (key->serverAddress != other.key->serverAddress) {
+    return key->serverAddress < other.key->serverAddress;
+  }
+  if (key->serverPort != other.key->serverPort) {
+    return key->serverPort < other.key->serverPort;
+  }
+  if (this->skip_compare_beans != other.skip_compare_beans) {
+    return this->skip_compare_beans < other.skip_compare_beans;
+  }
+  if (!this->skip_compare_beans) {
+    return key->compare(other.key.get(), {"c_cfg", "c_out"}) < 0;
+  }
+  return false;
 }
 
 bool ProfileFilterKey::operator>(const ProfileFilterKey &other) const noexcept
@@ -68,7 +79,7 @@ ProfileFilterKey ProfileFilter_ent_key(
     bool by_address)
 {
     const bool useAddressOnly = by_address && ent->type != "custom";
-    return ProfileFilterKey(ent, !useAddressOnly);
+    return ProfileFilterKey(ent, useAddressOnly);
 }
 
     ProfileFilterKey::ProfileFilterKey(const std::shared_ptr<Configs::ProxyEntity>& key,
@@ -124,6 +135,9 @@ void ProfileFilter::OnlyInSrc(const QList<std::shared_ptr<ProxyEntity>> &src,
                               QList<std::shared_ptr<ProxyEntity>> &out,
                               bool by_address) {
   std::set<ProfileFilterKey> keys;
+  for (const auto &ent : dst) {
+    keys.insert(ProfileFilter_ent_key(ent, by_address));
+  }
 
   for (const auto &ent : src) {
     auto key = ProfileFilter_ent_key(ent, by_address);
@@ -150,6 +164,9 @@ void ProfileFilter::OnlyInSrc_ByIds(
     const QList<std::shared_ptr<ProxyEntity>> &dst,
     QList<std::shared_ptr<ProxyEntity>> &out) {
   std::set<int> ids;
+  for (const auto &ent : dst) {
+    ids.insert(ent->Id());
+  }
   for (const auto &ent : src) {
     int id;
     if (!ids.contains(id = ent->Id())) {

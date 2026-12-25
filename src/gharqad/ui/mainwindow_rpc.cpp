@@ -129,7 +129,6 @@ void MainWindow::runURLTest(const QString& config, bool useDefault, const QStrin
                             ent->DisplayTypeAndName(), error));
                     }
                 }
-                ent->Save();
                 needRefresh = true;
             }
             if (needRefresh)
@@ -205,46 +204,43 @@ void MainWindow::urltest_current_group(const QList<int>& profiles,
             auto buildObject = Configs::BuildTestConfig(profiles);
             if (!buildObject->error.isEmpty()) {
                 MW_show_log(tr("Failed to build test config: ") + buildObject->error);
-                speedtestRunning.unlock();
                 return;
             }
 
         std::atomic<int> counter(0);
+        QSemaphore batchDone(0);
         stopSpeedtest.store(false);
         auto testCount = (!buildObject->fullConfigs.isEmpty()) +
             (!buildObject->outboundTags.isEmpty());
         if (!buildObject->fullConfigs.isEmpty()) {
             auto fullConfigs = buildObject->fullConfigs;
-            auto func = [this, &counter, testCount, fullConfigs]() {
+            auto func = [this, &counter, &batchDone, testCount, fullConfigs]() {
                 for (auto it = fullConfigs.constBegin(); it != fullConfigs.constEnd(); ++it) {
                     if (stopSpeedtest.load()) {
                         break;
                     }
                     MainWindow::runURLTest(it.value(), true, {}, {}, it.key());
                 }
-                counter++;
-                if (counter.load() == testCount) {
-                    speedtestRunning.unlock();
+                if (++counter == testCount) {
+                    batchDone.release();
                 }
             };
             parallelCoreCallPool->start(func);
         }
 
         if (!buildObject->outboundTags.isEmpty()) {
-            auto func = [this, &buildObject, &counter, testCount]() {
+            auto func = [this, &buildObject, &counter, &batchDone, testCount]() {
                 MainWindow::runURLTest(QJsonObject2QString(buildObject->coreConfig, false), 
                     false, buildObject->outboundTags, buildObject->tag2entID);
-                counter++;
-                if (counter.load() == testCount) {
-                    speedtestRunning.unlock();
+                if (++counter == testCount) {
+                    batchDone.release();
                 }
             };
             parallelCoreCallPool->start(func);
         }
-        if (testCount == 0) speedtestRunning.unlock();
-
-        speedtestRunning.lock();
-        speedtestRunning.unlock();
+        if (testCount > 0) {
+            batchDone.acquire();
+        }
 
         runOnUiThread([=,this]{
             refresh_proxy_list();
@@ -271,15 +267,15 @@ void MainWindow::urltest_current_group(const QList<int>& profiles,
                 } else {
                     break;
                 }
-                speedtestRunning.lock();
                 profiles.clear();
                 batch = 0;
             }
         }
-        if (!stopSpeedtest.load()){
+        if (!stopSpeedtest.load() && !profiles.isEmpty()){
             lambda(profiles);
             profiles.clear();
         }
+        runOnUiThread([this] { speedtestRunning.unlock(); });
         if (finish != nullptr){
             finish(profiles_ids);
         }
@@ -881,10 +877,10 @@ void MainWindow::profile_stop(bool crash, bool block, bool manual) {
     runOnNewThread([=, this, &blocker] {
         // do stop
         MW_show_log(">>>>>>>> " + tr("Stopping profile %1").arg(running->DisplayTypeAndName()));
-        this->ui->start_stop_button->setState(Icon::State::DISCONNECTING);
+        runOnUiThread([this] { this->ui->start_stop_button->setState(Icon::State::DISCONNECTING); });
         if (!profile_stop_stage2()) {
             MW_show_log("<<<<<<<< " + tr("Failed to stop, please restart the program."));
-            this->ui->start_stop_button->setState(Icon::State::RUNNING);
+            runOnUiThread([this] { this->ui->start_stop_button->setState(Icon::State::RUNNING); });
         }
 
         if (manual) Configs::dataStore->UpdateStartedId(-1919);

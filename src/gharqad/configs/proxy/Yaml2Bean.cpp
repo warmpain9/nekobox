@@ -40,20 +40,20 @@ namespace Configs
             auto &alpn = tls["alpn"];
             auto &ech_config = tls["ech-opts"];
             if (!ech_config.isNothing()){
-                stream->ech_config = DecodeB64IfValid(tls["config"].toString());
+                stream->ech_config = DecodeB64IfValid(ech_config["config"].toString());
                 stream->enable_ech = !stream->ech_config.isEmpty();
-                stream->query_server_name = tls["query-server-name"].toString();
+                stream->query_server_name = ech_config["query-server-name"].toString();
             }
             stream->security = "tls";
             stream->reality_pbk = reality["public-key"].toString();
             stream->reality_sid = reality["short-id"].toString();
             stream->utlsFingerprint = tls["client-fingerprint"].toString();
-       //     stream->enable_tls_fragment = tls["fragment"].toBool();
-       //     stream->tls_fragment_fallback_delay = tls["fragment_fallback_delay"].toString();
-       //     stream->enable_tls_record_fragment = tls["record_fragment"].toBool();
             stream->sni = tls["sni"].toString();
+            if (stream->sni.isEmpty()) {
+                stream->sni = tls["servername"].toString();
+            }
             stream->alpn = alpn.isArray() ? alpn.toStringList().join(",") : alpn.toString();
-            stream->allow_insecure = tls["insecure"].toBool();
+            stream->allow_insecure = tls["insecure"].toBool() || tls["skip-cert-verify"].toBool();
         } else {
             stream->security = "";
         }

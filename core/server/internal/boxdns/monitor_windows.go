@@ -30,6 +30,7 @@ func init() {
 		return
 	}
 	if err = monitor.Start(); err != nil {
+		_ = updMonitor.Close()
 		fmt.Println("Could not start monitor")
 		return
 	}

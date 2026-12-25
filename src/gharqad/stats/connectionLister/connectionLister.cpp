@@ -93,49 +93,51 @@ namespace Stats
             });
         } else
         {
-            if (sort == ByDownload)
+            const auto curSort = sort;
+            const auto curAsc = asc;
+            if (curSort == ByDownload)
             {
-                std::sort(sorted.begin(), sorted.end(), [=,this](const ConnectionMetadata& a, const ConnectionMetadata& b)
+                std::sort(sorted.begin(), sorted.end(), [curAsc](const ConnectionMetadata& a, const ConnectionMetadata& b)
                 {
-                    if (a.download == b.download) return asc ? a.id > b.id : a.id < b.id;
-                    return asc ? a.download < b.download : a.download > b.download;
+                    if (a.download == b.download) return curAsc ? a.id > b.id : a.id < b.id;
+                    return curAsc ? a.download < b.download : a.download > b.download;
                 });
             }
-            if (sort == ByUpload)
+            if (curSort == ByUpload)
             {
-                std::sort(sorted.begin(), sorted.end(), [=,this](const ConnectionMetadata& a, const ConnectionMetadata& b)
+                std::sort(sorted.begin(), sorted.end(), [curAsc](const ConnectionMetadata& a, const ConnectionMetadata& b)
                 {
-                   if (a.upload == b.upload) return asc ? a.id > b.id : a.id < b.id;
-                   return asc ? a.upload < b.upload : a.upload > b.upload;
+                   if (a.upload == b.upload) return curAsc ? a.id > b.id : a.id < b.id;
+                   return curAsc ? a.upload < b.upload : a.upload > b.upload;
                 });
             }
-            if (sort == ByProcess)
+            if (curSort == ByProcess)
             {
-                std::sort(sorted.begin(), sorted.end(), [=,this](const ConnectionMetadata& a, const ConnectionMetadata& b)
+                std::sort(sorted.begin(), sorted.end(), [curAsc](const ConnectionMetadata& a, const ConnectionMetadata& b)
                 {
-                    if (a.process == b.process) return asc ? a.id > b.id : a.id < b.id;
-                    return asc ? a.process > b.process : a.process < b.process;
+                    if (a.process == b.process) return curAsc ? a.id > b.id : a.id < b.id;
+                    return curAsc ? a.process > b.process : a.process < b.process;
                 });
             }
-            if (sort == ByOutbound)
+            if (curSort == ByOutbound)
             {
-                std::sort(sorted.begin(), sorted.end(), [=,this](const ConnectionMetadata& a, const ConnectionMetadata& b)
+                std::sort(sorted.begin(), sorted.end(), [curAsc](const ConnectionMetadata& a, const ConnectionMetadata& b)
                     {
-                        if (a.outbound == b.outbound) return asc ? a.id > b.id : a.id < b.id;
-                        return asc ? a.outbound > b.outbound : a.outbound < b.outbound;
+                        if (a.outbound == b.outbound) return curAsc ? a.id > b.id : a.id < b.id;
+                        return curAsc ? a.outbound > b.outbound : a.outbound < b.outbound;
                     });
             }
-            if (sort == ByProtocol)
+            if (curSort == ByProtocol)
             {
-                std::sort(sorted.begin(), sorted.end(), [=,this](const ConnectionMetadata& a, const ConnectionMetadata& b)
+                std::sort(sorted.begin(), sorted.end(), [curAsc](const ConnectionMetadata& a, const ConnectionMetadata& b)
                     {
-                        if (a.protocol == b.protocol) return asc ? a.id > b.id : a.id < b.id;
-                        return asc ? a.protocol > b.protocol : a.protocol < b.protocol;
+                        if (a.protocol == b.protocol) return curAsc ? a.id > b.id : a.id < b.id;
+                        return curAsc ? a.protocol > b.protocol : a.protocol < b.protocol;
                     });
             }
-            runOnUiThread([=,this] {
+            runOnUiThread([sorted] {
                 auto m = GetMainWindow();
-                m->UpdateConnectionListWithRecreate(sorted);
+                if (m != nullptr) m->UpdateConnectionListWithRecreate(sorted);
             });
         }
     }
@@ -147,6 +149,7 @@ namespace Stats
 
     void ConnectionLister::setSort(const ConnectionSort newSort)
     {
+        QMutexLocker locker(&mu);
         if (newSort == ByTraffic)
         {
             if (sort == ByDownload && asc)

@@ -60,7 +60,7 @@ void runOnUiThread(const std::function<void()> &callback) {
 
 void setTimeout(const std::function<void()> &callback, QObject *obj,
                 int timeout) {
-  auto t = new QTimer;
+  auto t = new QTimer(obj);
   QObject::connect(t, &QTimer::timeout, obj, [=] {
     callback();
     t->deleteLater();

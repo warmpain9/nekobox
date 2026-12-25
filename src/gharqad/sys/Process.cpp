@@ -127,6 +127,7 @@ namespace Configs_sys {
                     if (coreRestartTimer.restart() < 10 * 1000) {
                         coreRestartTimer = QElapsedTimer();
                         MW_show_log("[ERROR] " + QObject::tr("Core exits too frequently, stop automatic restart this profile."));
+                        this->restarting.unlock();
                         return;
                     }
                 } else {
@@ -165,8 +166,8 @@ namespace Configs_sys {
         QDir().mkpath(cachePath);//create parent dir tree
 
 #ifdef Q_OS_UNIX
-        QString cache_id_test = serverName + "-test.db";
-        QString cache_id_core = serverName + "-core.db";
+        QString cache_id_test = QDir(cachePath).filePath(serverName + "-test.db");
+        QString cache_id_core = QDir(cachePath).filePath(serverName + "-core.db");
         removeIfDifferentOwner(cache_id_core);
         removeIfDifferentOwner(cache_id_test);
 #endif

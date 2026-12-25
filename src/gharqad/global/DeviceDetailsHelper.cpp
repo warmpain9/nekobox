@@ -21,7 +21,8 @@ static QString queryWmiProperty(const QString& wmiClass, const QString& property
     HRESULT hres;
 
     hres = CoInitializeEx(0, COINIT_MULTITHREADED);
-    if (FAILED(hres)) return QString();
+    bool comInitialized = SUCCEEDED(hres);
+    if (FAILED(hres) && hres != RPC_E_CHANGED_MODE) return QString();
 
     hres = CoInitializeSecurity(
         NULL, -1, NULL, NULL,
@@ -30,7 +31,7 @@ static QString queryWmiProperty(const QString& wmiClass, const QString& property
         NULL, EOAC_NONE, NULL
     );
     if (FAILED(hres) && hres != RPC_E_TOO_LATE) {
-        CoUninitialize();
+        if (comInitialized) CoUninitialize();
         return QString();
     }
 
@@ -41,7 +42,7 @@ static QString queryWmiProperty(const QString& wmiClass, const QString& property
         IID_IWbemLocator, (LPVOID*)&pLoc
     );
     if (FAILED(hres)) {
-        CoUninitialize();
+        if (comInitialized) CoUninitialize();
         return QString();
     }
 
@@ -54,7 +55,7 @@ static QString queryWmiProperty(const QString& wmiClass, const QString& property
     SysFreeString(bstrNamespace);
     if (FAILED(hres)) {
         pLoc->Release();
-        CoUninitialize();
+        if (comInitialized) CoUninitialize();
         return QString();
     }
 
@@ -71,7 +72,7 @@ static QString queryWmiProperty(const QString& wmiClass, const QString& property
     if (FAILED(hres)) {
         pSvc->Release();
         pLoc->Release();
-        CoUninitialize();
+        if (comInitialized) CoUninitialize();
         return QString();
     }
 
@@ -91,7 +92,7 @@ static QString queryWmiProperty(const QString& wmiClass, const QString& property
     if (FAILED(hres)) {
         pSvc->Release();
         pLoc->Release();
-        CoUninitialize();
+        if (comInitialized) CoUninitialize();
         return QString();
     }
 
@@ -116,7 +117,7 @@ static QString queryWmiProperty(const QString& wmiClass, const QString& property
 
     pSvc->Release();
     pLoc->Release();
-    CoUninitialize();
+    if (comInitialized) CoUninitialize();
     return result;
 }
 

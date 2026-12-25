@@ -513,7 +513,6 @@ void DialogBasicSettings::accept() {
     // Style
 
     D_SAVE_BOOL(connection_statistics);
-    QString locale = "";
     D_SAVE_BOOL(start_minimal)
     S_SAVE_INT(max_log_line)
     S_SAVE_BOOL(show_system_dns);
@@ -620,12 +619,6 @@ void DialogBasicSettings::accept() {
     Configs::dataStore->ntp_server_port = ui->ntp_port->text().toInt();
     Configs::dataStore->ntp_interval = ui->ntp_interval->currentText();
 
- //   int width, height, X, Y;
-    // Startup
-    settings->language = locale;
-    #ifdef DEBUG_MODE
-    qDebug() << "Save language as: " << locale;
-    #endif
     S_SAVE_BOOL(save_geometry);
     S_SAVE_BOOL(save_position);
     S_SAVE_INT(width)

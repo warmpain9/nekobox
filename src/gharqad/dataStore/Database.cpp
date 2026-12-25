@@ -62,7 +62,7 @@ bool Stats::DatabaseLogger::Save() {
   get_failed_auth_count(true);
 #endif
   auto ret = get_usage_time();
-  this->usage_time_update = 0;
+  this->usage_time_update = GetTime();
   this->usage_time = ret;
   return JsonStore::Save();
 }
@@ -251,13 +251,7 @@ static rocksdb::ReadOptions ReadOptions(){
 } 
 static rocksdb::WriteOptions WriteOptions() {
   rocksdb::WriteOptions write_options;
-  // Force durability before returning success
-  write_options.sync = true;
-  // Ensure WAL is always used (never bypass durability log)
-  //write_options.disableWAL = false;
-  // Prevent write reordering issues in complex workloads
-  //write_options.no_slowdown = false;
-  //write_options.low_pri = false;
+  write_options.sync = false;
   return write_options;
 }
 
@@ -286,7 +280,7 @@ bool FileDatabaseManager::LoadFromFile(JsonStore *store) {
     return false;
   }
   auto ret = store->LoadFromFile(path);
-  return true;
+  return ret;
 }
 
 bool FileDatabaseManager::DropFromDirectory(char chr, int id) {
@@ -495,7 +489,6 @@ Configs::read_rocksdb(std::unique_ptr<rocksdb::DB>&env, Configs_ConfigItem::Json
 #ifdef DEBUG_MODE
   qDebug() << "READING RocksDB FILE";
 #endif
-  auto bytes = store->ToBytes();
   std::string view;
   bool isok = read_rocksdb(env, store->StoreType(), store->Id(), view);
 #ifdef DEBUG_MODE
@@ -961,16 +954,18 @@ bool ProfileManager::AddProfile(const std::shared_ptr<ProxyEntity> &ent,
 }
 
 void ProfileManager::CacheProfile(std::shared_ptr<ProxyEntity> ent){
+  weak_profiles_mutex.lock();
   cached_profiles.insert({ent->Id(), ent});
+  weak_profiles_mutex.unlock();
 }
 
 void ProfileManager::UncacheProfile(int id, bool force){
+  weak_profiles_mutex.lock();
   cached_profiles.erase(id);
   if (force){
-    weak_profiles_mutex.lock();
     weak_profiles.remove(id);
-    weak_profiles_mutex.unlock();
   }
+  weak_profiles_mutex.unlock();
 }
 
 
@@ -1141,14 +1136,16 @@ void ProfileManager::deleteProfile(int id) {
 }
 
 std::shared_ptr<ProxyEntity> ProfileManager::GetProfile(int id) {
-  if (cached_profiles.size() > 0){
-    auto iter = cached_profiles.find(id);
-    if (iter != cached_profiles.end()){
-      return iter->second;
-    }
-  }
   std::shared_ptr<ProxyEntity> profile;
   weak_profiles_mutex.lock();
+  if (!cached_profiles.empty()) {
+    auto iter = cached_profiles.find(id);
+    if (iter != cached_profiles.end()) {
+      auto res = iter->second;
+      weak_profiles_mutex.unlock();
+      return res;
+    }
+  }
   auto iter = weak_profiles.tryGet(id, profile);
   weak_profiles_mutex.unlock();
   if (!iter){

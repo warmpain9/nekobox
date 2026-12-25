@@ -92,6 +92,12 @@ func (s *Speedtest) RoundTrip(req *http.Request) (*http.Response, error) {
 	return s.config.T.RoundTrip(req)
 }
 
+func (s *Speedtest) CloseIdleConnections() {
+	if s != nil && s.config != nil && s.config.T != nil {
+		s.config.T.CloseIdleConnections()
+	}
+}
+
 // Option is a function that can be passed to New to modify the Client.
 type Option func(*Speedtest)
 

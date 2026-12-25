@@ -47,11 +47,14 @@ if (!Configs::dataStore->core_running) {                                        
 
 static std::shared_ptr<TTransport> getThriftTransport(){
     int port = Configs::dataStore->core_port;
+    std::shared_ptr<TSocket> sock;
     if (port > 0){
-        return std::shared_ptr<TTransport> (new TSocket(Configs::dataStore->core_domain, port));
+        sock = std::make_shared<TSocket>(Configs::dataStore->core_domain, port);
     } else {
-        return std::shared_ptr<TTransport> (new TSocket(Configs::dataStore->core_domain));
+        sock = std::make_shared<TSocket>(Configs::dataStore->core_domain);
     }
+    sock->setConnTimeout(5000);
+    return sock;
 }
 
 #define CHANNEL(X, VAL)                                                                 \
@@ -68,7 +71,7 @@ try{                                                                            
     client.X(resp, request);                                                            \
     transportAA->close();                                                                 \
     reply = std::make_optional(resp);                                                   \
-} catch (TException e){                                                                 \
+} catch (const TException &e){                                                          \
     status.ok = false;                                                                  \
     status.what = e.what();                                                             \
     qDebug() << QString::fromUtf8(status.what.c_str());                                    \

@@ -3,12 +3,14 @@ package internal
 import (
 	"fmt"
 	"math"
+	"sync"
 	"time"
 )
 
 // Welford Fast standard deviation calculation with moving window
 // ref Welford, B. P. (1962). Note on a Method for Calculating Corrected Sums of Squares and Products. Technometrics, 4(3), 419–420. https://doi.org/10.1080/00401706.1962.10490022
 type Welford struct {
+	mu                                   sync.RWMutex
 	n                                    int       // data size
 	cap                                  int       // queue capacity
 	vector                               []float64 // data set
@@ -45,12 +47,13 @@ func NewWelford(cycle, frequency time.Duration) *Welford {
 // Update Enter the given value into the measuring system.
 // return bool stability evaluation
 func (w *Welford) Update(globalAvg, value float64) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
 	value = value * w.scale
 	if w.n == w.cap {
 		delta := w.vector[w.eraseIndex] - w.mean
 		w.mean -= delta / float64(w.n-1)
 		w.sum -= delta * (w.vector[w.eraseIndex] - w.mean)
-		// the calc error is approximated to zero
 		if w.sum < 0 {
 			w.sum = 0
 		}
@@ -71,13 +74,15 @@ func (w *Welford) Update(globalAvg, value float64) bool {
 	delta := globalAvg - w.mean
 	w.mean += delta / float64(w.n)
 	w.sum += delta * (globalAvg - w.mean)
-	w.currentStdDev = math.Sqrt(w.Variance())
-	// update C.V
+	if w.n >= 2 {
+		w.currentStdDev = math.Sqrt(w.sum / float64(w.n-1))
+	} else {
+		w.currentStdDev = 0
+	}
 	if w.mean != 0 {
 		w.cv = w.currentStdDev / w.mean
 	}
 	w.ewmaMean = value*w.beta + w.ewmaMean*(1-w.beta)
-	// acc consecutiveStableIterations
 	if w.n == w.cap && w.cv < 0.03 {
 		w.consecutiveStableIterations++
 	} else if w.consecutiveStableIterations > 0 {
@@ -88,14 +93,20 @@ func (w *Welford) Update(globalAvg, value float64) bool {
 }
 
 func (w *Welford) Mean() float64 {
+	w.mu.RLock()
+	defer w.mu.RUnlock()
 	return w.mean
 }
 
 func (w *Welford) CV() float64 {
+	w.mu.RLock()
+	defer w.mu.RUnlock()
 	return w.cv
 }
 
 func (w *Welford) Variance() float64 {
+	w.mu.RLock()
+	defer w.mu.RUnlock()
 	if w.n < 2 {
 		return 0
 	}
@@ -103,10 +114,17 @@ func (w *Welford) Variance() float64 {
 }
 
 func (w *Welford) StandardDeviation() float64 {
+	w.mu.RLock()
+	defer w.mu.RUnlock()
 	return w.currentStdDev
 }
 
 func (w *Welford) EWMA() float64 {
+	w.mu.RLock()
+	defer w.mu.RUnlock()
+	if w.n == 0 {
+		return 0
+	}
 	return w.ewmaMean*0.5 + w.movingAvg/float64(w.n)*0.5
 }
 

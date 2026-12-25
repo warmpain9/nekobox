@@ -2639,13 +2639,13 @@ start_elevate_process: {
   Configs::isAdminCache = 1;
   StopVPNProcess();
   core_process->elevateCoreProcessProgram();
-  runOnUiThread([=, this]() {
+  bool saveCopy = false;
+  if (reason == 3 && pointer != nullptr) {
+    saveCopy = *((bool *)pointer);
+  }
+  runOnUiThread([reason, saveCopy, this]() {
     if (reason == 3) {
-      bool save = false;
-      if (pointer != nullptr) {
-        save = *((bool *)pointer);
-      }
-      set_spmode_vpn(true, save, false);
+      set_spmode_vpn(true, saveCopy, false);
     }
   });
   return false;
@@ -3167,6 +3167,7 @@ void MainWindow::refresh_proxy_list_impl(const int &id,
     auto currentGroup = Configs::profileManager->CurrentGroup();
     if (currentGroup == nullptr) {
       MW_show_log("Could not find current group!");
+      ui->proxyListTable->setUpdatesEnabled(true);
       return;
     }
     switch (groupSortAction.method) {
@@ -3183,6 +3184,7 @@ void MainWindow::refresh_proxy_list_impl(const int &id,
     case GroupSortMethod::ByType: {
       {
           if (currentGroup->profiles.count() > 12000){
+            ui->proxyListTable->setUpdatesEnabled(true);
             MessageBoxWarning(software_name, tr("Group is too big to sort"));
             return;
           }
@@ -3772,7 +3774,7 @@ void MainWindow::on_reset_traffic(bool checkSelected) {
       ent->Save();
     }
     Configs::profileManager->unlock();
-    refresh_proxy_list();
+    runOnUiThread([this]() { refresh_proxy_list(); });
   });
 }
 
@@ -4089,7 +4091,7 @@ void MainWindow::on_menu_clear_test_result_triggered(bool isSelected) {
       profile->Save();
     }
     Configs::profileManager->unlock();
-    refresh_proxy_list();
+    runOnUiThread([this]() { refresh_proxy_list(); });
   });
 }
 
@@ -4155,21 +4157,9 @@ void MainWindow::on_menu_update_subscription_triggered() {
   mw_sub_updating = true;
   Subscription::groupUpdater->AsyncUpdateGroup(
       group, this->post_update_job, &chooseUpdateGroup,
-      /*[this, group, runningProfileName, runningProfileGid] {
-        mw_sub_updating = false;
-        if (!runningProfileName.isEmpty() && runningProfileGid >= 0) {
-          auto grp = Configs::profileManager->GetGroup(runningProfileGid);
-          if (grp != nullptr) {
-            for (auto id : grp->profiles) {
-              auto ent = Configs::profileManager->GetProfile(id);
-              if (ent != nullptr && ent->name == runningProfileName) {
-                profile_start(ent->id, !Configs::windowSettings->test_after_start);
-                break;
-              }
-            }
-          }
-        }
-      },*/[]{},
+      [this] {
+        runOnUiThread([this] { mw_sub_updating = false; });
+      },
     [this] (std::shared_ptr<const Configs::GroupExtra> extra) -> std::shared_ptr<const Configs::GroupExtra> {
 #ifndef SKIP_JS_UPDATER
       auto window = createJsUpdaterWindow();
@@ -4231,28 +4221,28 @@ void MainWindow::on_menu_remove_invalid_triggered() {
         Configs::profileManager->GetGroup(Configs::dataStore->current_group);
     if (currentGroup == nullptr)
       return;
-    std::atomic counter(0);
-    QMutex mu;
-    QMutex access;
-    mu.lock();
     int nulls1 = currentGroup->DropNulls();
     auto ents = currentGroup->profiles;
     int profileSize = ents.size();
-    for (const auto &profileid : ents) {
-      auto profile = Configs::profileManager->GetProfile(profileid);
-      parallelCoreCallPool->start(
-          [&out_del, profile, profileid, &counter, &mu, profileSize, &access] {
-            if (!IsValid(profile)) {
-              access.lock();
-              out_del += profileid;
-              access.unlock();
-            }
-            if (++counter == profileSize)
-              mu.unlock();
-          });
+    if (profileSize > 0) {
+      std::atomic<int> counter(0);
+      QSemaphore done(0);
+      QMutex access;
+      for (const auto &profileid : ents) {
+        auto profile = Configs::profileManager->GetProfile(profileid);
+        parallelCoreCallPool->start(
+            [&out_del, profile, profileid, &counter, &done, profileSize, &access] {
+              if (!IsValid(profile)) {
+                access.lock();
+                out_del += profileid;
+                access.unlock();
+              }
+              if (++counter == profileSize)
+                done.release();
+            });
+      }
+      done.acquire();
     }
-    mu.lock();
-    mu.unlock();
 
     int remove_display_count = 0;
     QString remove_display;

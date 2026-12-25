@@ -78,10 +78,14 @@ func LaunchInstaller(updatePackagePath string, installPath string, version strin
 				log.Fatalf("invalid winget version: %q", version)
 			}
 		}
-		Launch("winget", "install", "--version", version, updatePackagePath, "--override", "/S /WINGET=1 /UNPACK=1 /D="+filepath.Clean(installPath))
+		if err := Launch("winget", "install", "--version", version, updatePackagePath, "--override", "/S /WINGET=1 /UNPACK=1 /D="+filepath.Clean(installPath)); err != nil {
+			log.Printf("winget install failed: %v", err)
+		}
 	} else {
 		if updatePackagePath != "" && installPath != "" {
-			Launch(updatePackagePath, "/S", "/UNPACK=1", "/CHOCOLATEY=0", "/D="+filepath.Clean(installPath))
+			if err := Launch(updatePackagePath, "/S", "/UNPACK=1", "/CHOCOLATEY=0", "/D="+filepath.Clean(installPath)); err != nil {
+				log.Printf("installer launch failed: %v", err)
+			}
 		}
 	}
 }

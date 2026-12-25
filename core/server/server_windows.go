@@ -144,6 +144,12 @@ func AcceptWithContext(ctx context.Context, l net.Listener) (net.Conn, error) {
 	case res := <-ch:
 		return res.c, res.err
 	case <-ctx.Done():
+		go func() {
+			res := <-ch
+			if res.c != nil {
+				_ = res.c.Close()
+			}
+		}()
 		return nil, ctx.Err()
 	}
 }
@@ -307,10 +313,13 @@ elevated_pointer:
 			if err != nil {
 				return (err)
 			}
-			if err := os.WriteFile(path, data, 0600); err != nil {
-				return (err)
+			if err = registerTask(TaskName, executable, input_pipe); err != nil {
+				return err
 			}
-			err = registerTask(TaskName, executable, input_pipe)
+			if err = os.WriteFile(path, data, 0600); err != nil {
+				_ = unregisterTask(TaskName)
+				return err
+			}
 		}
 	}
 	return err

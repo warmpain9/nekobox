@@ -69,6 +69,12 @@ namespace Configs
             finalize2:
             auto &host = transport["host"];
             stream->host = host.isArray() ? host.toStringList().join(",") : host.toString();
+            if (stream->host.isEmpty()) {
+                auto &headers = transport["headers"];
+                auto h = headers["Host"].toString();
+                if (h.isEmpty()) h = headers["host"].toString();
+                stream->host = h;
+            }
             return true;
         } else if (network == "http")
         {
