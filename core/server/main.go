@@ -81,10 +81,10 @@ func RunCore(addr net.Addr, _debug *bool) {
 			conn, err := net.Dial(network, address)
 			if err == nil {
 				conn.Close()
-				fmt.Printf("Core listening at %v\n", address)
 				if network == "unix" {
 					_ = os.Chmod(address, 0660)
 				}
+				fmt.Printf("Core listening at %v\n", address)
 				return
 			}
 		}

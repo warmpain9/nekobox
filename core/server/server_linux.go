@@ -11,7 +11,6 @@ import (
 	"os/user"
 	"syscall"
 	_ "embed"
-	"log"
 )
 
 
@@ -156,8 +155,6 @@ func checkFlags(save bool){
 			cap.NET_ADMIN,
 			cap.NET_RAW,
 			cap.NET_BIND_SERVICE,
-			cap.SYS_PTRACE,
-			cap.DAC_READ_SEARCH,
 		}
 		err := caps.SetFlag(cap.Inheritable, true, cap_value...)
 		if err != nil {
@@ -177,42 +174,14 @@ func checkFlags(save bool){
 				panic(err)
 			}
 
-			resolvectl := elevatedLauncherDir + elevatedLauncherFile
-			os.MkdirAll(elevatedLauncherDir, 0755)
-			tmpFile, err := os.CreateTemp(elevatedLauncherDir, elevatedLauncherFile+".tmp.*")
-			if err != nil {
-				log.Fatalf("Error creating elevated file: %v", err)
-			}
-			tmpPath := tmpFile.Name()
-			if _, err = tmpFile.Write(resolvectlContent); err != nil {
-				_ = tmpFile.Close()
-				_ = os.Remove(tmpPath)
-				log.Fatalf("Error writing to resolvectl file: %v", err)
-			}
-			if err = tmpFile.Close(); err != nil {
-				_ = os.Remove(tmpPath)
-				log.Fatalf("Error closing resolvectl file: %v", err)
-			}
-
 			err = ensureGroupAndSetOwnership(file, "sing-box")
 			if err != nil {
-				_ = os.Remove(tmpPath)
 				panic(err)
-			}
-			err = setSetGidBit(tmpPath, "sing-box")
-			if err != nil {
-				_ = os.Remove(tmpPath)
-				log.Fatalf("failed to set setgid bit: %v", err)
-			}
-			if err = os.Rename(tmpPath, resolvectl); err != nil {
-				_ = os.Remove(tmpPath)
-				log.Fatalf("Error installing resolvectl file: %v", err)
 			}
 			err = caps.SetFile(file)
 			if err != nil {
 				panic(err)
 			}
-			//	CreatePolkitRule()
 		}
 		/*
 				if gid > 0 {

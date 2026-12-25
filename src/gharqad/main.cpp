@@ -89,7 +89,11 @@ QMap<QString, QString> OutboundTypes;
 
 #ifdef Q_OS_UNIX
 static QString getSocketPath(const QString &serverName) {
-  return QDir::tempPath() + QDir::separator() + serverName + ".sock";
+  QString dir = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation);
+  if (dir.isEmpty()) {
+    dir = QDir::tempPath();
+  }
+  return dir + QDir::separator() + serverName + ".sock";
 }
 #endif
 

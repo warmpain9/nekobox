@@ -3,7 +3,6 @@
 package boxmain
 
 import (
-	"runtime"
 	"syscall"
 )
 
@@ -13,7 +12,7 @@ func rusageMaxRSS() float64 {
 	if err != nil {
 		return 0
 	}
-		// ru_maxrss is kilobytes elsewhere (linux, openbsd, etc)
-		rss /= 1 << 10
+	rss := float64(ru.Maxrss)
+	rss /= 1 << 10
 	return rss
 }

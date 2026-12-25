@@ -4019,12 +4019,15 @@ QPixmap grabScreen(QScreen *screen, bool &ok) {
     QMetaObject::Connection conn = QObject::connect(
         request, &org::freedesktop::portal::Request::Response, gotSignal);
 
-    screenshotInterface.call(
+    QDBusMessage reply = screenshotInterface.call(
         QStringLiteral("Screenshot"), "",
         QMap<QString, QVariant>({{"handle_token", QVariant(token)},
                                  {"interactive", QVariant(false)}}));
 
-    loop.exec();
+    if (reply.type() != QDBusMessage::ErrorMessage) {
+      QTimer::singleShot(30000, &loop, &QEventLoop::quit);
+      loop.exec();
+    }
     QObject::disconnect(conn);
     request->Close().waitForFinished();
     request->deleteLater();

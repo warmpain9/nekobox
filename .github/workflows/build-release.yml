@@ -104,7 +104,7 @@ jobs:
     needs:
       - build-go-windows
     runs-on: ${{ matrix.runner }}
-    continue-on-error: ${{ matrix.target == 'arm64' }}
+    continue-on-error: ${{ matrix.goarch == 'arm64' }}
     strategy:
       fail-fast: false
       matrix:
@@ -144,7 +144,7 @@ jobs:
             VER="$(tr -d '[:space:]' < RELEASE_VERSION)"
           fi
           if [[ -z "$VER" ]]; then
-            VER="5.11.28.14-fork.${GITHUB_RUN_NUMBER}"
+            VER="5.11.28.15-fork.${GITHUB_RUN_NUMBER}"
           fi
           echo "INPUT_VERSION=${VER#v}" >> "$GITHUB_ENV"
 
@@ -260,7 +260,7 @@ jobs:
   build-linux:
     name: Build Linux ${{ matrix.name }}
     runs-on: ${{ matrix.runner }}
-    continue-on-error: ${{ matrix.target == 'arm64' }}
+    continue-on-error: ${{ matrix.goarch == 'arm64' }}
     strategy:
       fail-fast: false
       matrix:
@@ -296,7 +296,7 @@ jobs:
             VER="$(tr -d '[:space:]' < RELEASE_VERSION)"
           fi
           if [[ -z "$VER" ]]; then
-            VER="5.11.28.14-fork.${GITHUB_RUN_NUMBER}"
+            VER="5.11.28.15-fork.${GITHUB_RUN_NUMBER}"
           fi
           echo "INPUT_VERSION=${VER#v}" >> "$GITHUB_ENV"
 
@@ -383,7 +383,7 @@ jobs:
               xbps-install -Syu -y
               xbps-install -y bash cmake git ninja jq curl ccache wget sed util-linux coreutils shadow squashfs-tools
               xbps-install -y qt6-base-devel thrift-devel openssl-devel boost-devel lmdb-devel acl-devel libunistring-devel libcurl-devel libzstd-devel patchelf
-              xbps-install -y pkg-config qt6-base qt6-tools thrift base-devel
+              xbps-install -y pkg-config qt6-base qt6-tools qt6-wayland qt6-svg thrift base-devel
               xbps-install -y tar xz which file
               xbps-install -y yaml-cpp-devel leveldb-devel
               git config --global --add safe.directory /app
@@ -430,7 +430,7 @@ jobs:
             fi
           fi
           if [[ -z "$VER" ]]; then
-            VER="5.11.28.14-fork.${GITHUB_RUN_NUMBER}"
+            VER="5.11.28.15-fork.${GITHUB_RUN_NUMBER}"
           fi
           echo "INPUT_VERSION=${VER#v}" >> "$GITHUB_ENV"
           echo "SHOULD_RELEASE=${SHOULD_RELEASE}" >> "$GITHUB_ENV"

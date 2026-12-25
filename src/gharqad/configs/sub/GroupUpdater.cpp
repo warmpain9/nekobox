@@ -439,7 +439,7 @@ static QJsonObject convertV2RayNToSingBox(const QJsonObject &v2rayn) {
   }
 
   QJsonObject transport;
-  transport["type"] = (network == "h2") ? "http" : network;
+  transport["type"] = (network == "h2") ? QString("http") : network;
   if (network == "ws") {
     auto ws = streamSettings["wsSettings"].toObject();
     transport["path"] = ws["path"].toString();

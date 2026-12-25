@@ -137,8 +137,7 @@ rm -r ./apprun-hooks ||:
 #cp -r $QT_PLUGIN_PATH/wayland-shell-integration ./usr/plugins ||:
 #cp -r $QT_PLUGIN_PATH/wayland-decoration-client ./usr/plugins ||:
 #cp -r $QT_PLUGIN_PATH/tls ./usr/plugins ||:
-patchelf --set-rpath '$ORIGIN/../../lib' ./usr/plugins/platforms/*.so ||:
-patchelf --set-rpath '$ORIGIN/../../lib' ./usr/plugins/platformthemes/*.so ||:
+patchelf --set-rpath '$ORIGIN/../../lib' ./usr/plugins/*/*.so ||:
 
 # fix extra libs...
 #mkdir ./usr/lib2
@@ -174,7 +173,11 @@ cd AppDir
 mv nekobox_core .nekobox_core_binary_file
 cat << 'EOF' > nekobox_core
 #!/bin/sh
-exec "$(dirname $0)"/".nekobox_core_binary_file" -argv0 "${APPIMAGE}" "${@}"
+if [ "$1" = "core" ]; then
+  shift
+  exec "$(dirname "$0")/.nekobox_core_binary_file" core -argv0 "${APPIMAGE}" "$@"
+fi
+exec "$(dirname "$0")/.nekobox_core_binary_file" -argv0 "${APPIMAGE}" "$@"
 EOF
 
 cat << EOF > AppRun
@@ -185,17 +188,19 @@ EOF
 
 cat << 'EOF' > updater
 #!/bin/sh -x
-while [[ "$1" != "--" ]]
+while [ "$#" -gt 0 ] && [ "$1" != "--" ]
 do
   shift
 done
-shift
+if [ "$#" -gt 0 ]; then
+  shift
+fi
 
 APPIMAGE="${2}"
 B=1
 OLD=${APPIMAGE}.old.${B}.AppImage
 
-while [[ -e "${OLD}" ]];
+while [ -e "${OLD}" ]
 do
   B=$((B + 1))
   OLD=${APPIMAGE}.old.${B}.AppImage
