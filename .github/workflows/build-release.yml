@@ -464,4 +464,9 @@ jobs:
             fi
           else
             gh release upload "$TAG" "${files[@]}" --clobber
+            if [ -f "changelogs/${TAG#v}.txt" ]; then
+              gh release edit "$TAG" --draft=false --title "$TAG" --notes-file "changelogs/${TAG#v}.txt"
+            else
+              gh release edit "$TAG" --draft=false --title "$TAG"
+            fi
           fi
